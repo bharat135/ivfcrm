@@ -36,6 +36,9 @@ Route::middleware(['auth', 'single.device'])->group(function () {
 
     // Dashboard
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->name('dashboard.summary');
+    Route::get('/dashboard/card/{id}', [DashboardController::class, 'card'])->name('dashboard.card');
+    Route::get('/dashboard/options/{key}', [DashboardController::class, 'options'])->name('dashboard.options');
     Route::get('/pipeline', [DashboardController::class, 'pipeline'])->name('dashboard.pipeline');
     Route::get('/telecaller-stats', [DashboardController::class, 'telecallerStats'])->name('dashboard.telecaller_stats');
 
@@ -123,13 +126,8 @@ Route::middleware(['auth', 'single.device'])->group(function () {
     // Tata Teleservices (Smartflo) configuration + two-way sync
     require __DIR__ . '/tata.php';
 
-    // Analytics: the CRM in charts, over the leads created in a date range.
-    // The page needs reports.view; the data feeds the dashboard too and is
-    // scoped to the leads the viewer may see (Lead::scopeForUser).
-    Route::prefix('analytics')->name('analytics.')->group(function () {
-        Route::get('/', [\App\Http\Controllers\CrmAnalyticsController::class, 'index'])->middleware('can:reports.view')->name('index');
-        Route::get('/data', [\App\Http\Controllers\CrmAnalyticsController::class, 'data'])->name('data');
-    });
+    // The analytics page became the dashboard; old links and bookmarks still land there.
+    Route::get('/analytics', fn () => redirect()->route('dashboard', request()->query()))->name('analytics.index');
 
     // Reports
     Route::prefix('reports')->name('reports.')->group(function () {

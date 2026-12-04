@@ -6,322 +6,212 @@
     <li class="breadcrumb-item active">Dashboard</li>
 @endsection
 
+@push('styles')
+<style>
+/* The dashboard: a filter bar, KPI tiles and a 12-column grid of chart cards.
+   Colours come from the design-system tokens; the chart palette is fixed per
+   theme (validated for colour-vision deficiency) and mirrored in dashboard.js. */
+.dash{--sf:var(--fui-surface);--mu:var(--fui-surface-muted);--bd:var(--fui-border);--gr:var(--fui-border-subtle);--tx:var(--fui-ink);--t2:var(--fui-ink-muted);
+  --acb:#e8f1fd;--act:#1a5fb8;--up:var(--fui-green-700);--dn:var(--fui-red-700);--upb:var(--fui-green-50);--dnb:var(--fui-red-50);--sol:var(--fui-ink);--sot:var(--fui-ink-invert);
+  --c1:#257de0;--c2:#f47230;--c3:#00b894;--c4:#f2a600;--c5:#ee7fac;--c6:#008a17;--c7:#6a4ce2;--c8:#ec4647;--c0:#9aa1ac;--sh:var(--fui-shadow-xs);
+  font-size:13px;line-height:1.4;display:flex;flex-direction:column;gap:12px;color:var(--tx)}
+[data-bs-theme="dark"] .dash{--acb:#15304f;--act:#8fc0f8;--c1:#338ced;--c2:#e76624;--c3:#00a888;--c4:#d28e05;--c5:#e24d8b;--c6:#0aac23;--c7:#9887ef;--c8:#eb6263;--c0:#7b828c;--sh:none}
+.dash button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+.dash button:focus-visible,.dash input:focus-visible{outline:2px solid var(--c1);outline-offset:1px}
+.dash .hv:hover{background:var(--mu)!important}
+.dash .mk:hover{filter:brightness(1.08)}
+.dash .panel{background:var(--sf);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--sh)}
+.dash .btn-ghost{height:32px;padding:0 12px;border:1px solid var(--bd);border-radius:8px;background:var(--sf);font-weight:500;font-size:12.5px;box-shadow:var(--sh);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.dash .btn-ghost[aria-pressed="true"]{background:var(--acb);color:var(--act);border-color:var(--acb)}
+.dash .btn-solid{height:32px;padding:0 14px;border-radius:8px;background:var(--sol);color:var(--sot);font-weight:600;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.dash .btn-solid:hover{color:var(--sot);filter:brightness(1.1)}
+.dash-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.dash-head h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
+.dash-head .range{color:var(--t2);font-size:12px;margin-top:2px}
+.dash-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* Filter bar */
+.dash-filters{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.dash-filters .row1,.dash-filters .row2,.dash-filters .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dash-filters .row1{gap:8px}
+.seg{display:flex;flex-wrap:wrap;gap:2px;background:var(--mu);border-radius:8px;padding:2px}
+.seg button{height:26px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:500;color:var(--t2)}
+.seg button[aria-pressed="true"]{background:var(--sf);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.dash-filters label.dt{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--t2)}
+.dash-filters label.dt input{height:30px;width:112px;box-sizing:border-box;border:1px solid var(--bd);border-radius:7px;background:var(--sf);color:var(--tx);padding:0 8px;font-size:12px}
+.dash-filters .match{margin-left:auto;font-size:12px;color:var(--t2)}
+.fbtn{height:30px;padding:0 10px;border:1px solid var(--bd);border-radius:7px;background:var(--sf);font-size:12px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.fbtn.on{border-color:var(--c1);background:var(--acb);color:var(--act)}
+.fbtn .car{opacity:.7;font-size:10px}
+.dash-filters .lnk{height:30px;padding:0 10px;border-radius:7px;color:var(--act);font-size:12px;font-weight:500}
+.chip{height:24px;padding:0 9px;border-radius:99px;background:var(--acb);color:var(--act);font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:4px}
+/* Tabs */
+.dash-tabs{display:flex;flex-wrap:wrap;gap:3px;padding:3px;align-self:flex-start;border-radius:10px}
+.dash-tabs button{height:30px;padding:0 12px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--t2);display:flex;gap:6px;align-items:center}
+.dash-tabs button[aria-pressed="true"]{background:var(--sol);color:var(--sot)}
+.dash-tabs .n{font-size:10.5px;font-weight:600;padding:0 5px;border-radius:99px;background:var(--mu);color:var(--t2)}
+.dash-tabs button[aria-pressed="true"] .n{background:rgba(128,128,128,.35);color:var(--sot)}
+/* KPIs */
+.dash-k{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.kpi{text-align:left;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0;box-shadow:var(--sh)}
+.kpi[aria-pressed="true"]{border-color:var(--c1)}
+.kpi .top{display:flex;width:100%;justify-content:space-between;gap:6px;font-size:12px;color:var(--t2)}
+.kpi .top .nm{display:flex;gap:6px;align-items:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .sw{width:8px;height:8px;border-radius:2px;flex:none}
+.kpi .mid{display:flex;width:100%;align-items:flex-end;justify-content:space-between;gap:8px}
+.kpi .val{font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1.15}
+.kpi svg{width:46%;height:28px}
+.kpi .bot{display:flex;gap:6px;align-items:center;min-height:18px;font-size:11.5px}
+.kpi .pill{font-weight:600;padding:1px 6px;border-radius:99px}
+.kpi .pill.up{background:var(--upb);color:var(--up)}.kpi .pill.dn{background:var(--dnb);color:var(--dn)}
+.kpi .was{color:var(--t2)}
+.dash-minis{padding:8px 4px;display:flex;flex-wrap:wrap;row-gap:6px}
+.dash-minis .m{flex:1 1 100px;padding:2px 12px;border-left:1px solid var(--bd)}
+.dash-minis .m:first-child{border-left-color:transparent}
+.dash-minis .l{font-size:11.5px;color:var(--t2);white-space:nowrap}
+.dash-minis .v{font-size:15px;font-weight:600}
+.dash-minis .v.bad{color:var(--dn)}
+/* Cards grid */
+.dash-grid{display:grid;gap:12px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.s4{grid-column:span 4}.s6{grid-column:span 6}.s8{grid-column:span 8}.s12{grid-column:span 12}
+@media(max-width:1180px){.s4,.s6,.s8{grid-column:span 6}.dash-k{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:780px){.s4,.s6,.s8,.s12{grid-column:span 12}.dash-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dcard{position:relative;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;box-sizing:border-box}
+.dcard .hd{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.dcard h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.dcard .dsub{font-size:11.5px;color:var(--t2);min-height:16px}
+.dcard .dnote{font-size:11px;color:var(--t2);font-style:italic}
+.dcard .tools{display:flex;gap:4px;align-items:center;flex:none}
+.tseg{display:flex;background:var(--mu);border-radius:7px;padding:2px}
+.tseg button{width:26px;height:24px;border-radius:5px;display:grid;place-items:center;color:var(--t2)}
+.tseg button[aria-pressed="true"]{background:var(--sf);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.dcard .more{width:28px;height:28px;border-radius:6px;color:var(--t2);display:grid;place-items:center}
+.dcard .sels{display:flex;flex-wrap:wrap;gap:5px}
+.sbtn{height:26px;padding:0 8px;border-radius:6px;background:var(--mu);color:var(--t2);font-size:11.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.sbtn.on{background:var(--acb);color:var(--act)}
+.dcard .dlegend{display:flex;flex-wrap:wrap;gap:2px 4px}
+.dcard .dlegend:empty{display:none}
+.lg{display:inline-flex;gap:6px;align-items:center;height:24px;padding:0 6px;border-radius:6px;font-size:11.5px;color:var(--t2)}
+.lg .sw{width:10px;height:10px;border-radius:2px;flex:none}
+.lg .sw.ln{height:3px}
+.lg.off .sw{background:var(--bd)!important}.lg.off span.t{text-decoration:line-through}
+.lg strong{color:var(--tx)}
+.dbody{position:relative;min-height:220px;display:flex;flex-direction:column;justify-content:center}
+.dbody.loading{opacity:.45;transition:opacity .2s}
+.dbody .apexcharts-canvas{margin:0 auto}
+.dempty{height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--t2);font-size:12.5px;text-align:center}
+.dempty i{font-size:26px;opacity:.5}
+/* HTML chart forms */
+.brows{display:flex;flex-direction:column;gap:1px}
+.brow{display:grid;grid-template-columns:minmax(84px,32%) minmax(0,1fr) 64px;gap:8px;align-items:center;height:26px;padding:0 4px;border-radius:6px;text-align:left;font-size:12px;width:100%}
+.brow.on{background:var(--acb)}
+.brow.nf{cursor:default}
+.brow .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .track{display:flex;gap:2px;height:12px}
+.brow .track span{border-radius:2px}
+.brow .track span.single{border-radius:0 4px 4px 0}
+.brow .vl{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.ddonut{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:center}
+.ddonut .ring{width:170px;height:170px;flex:none}
+.ddonut .slices{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.slice{display:flex;gap:8px;align-items:center;height:26px;padding:0 5px;border-radius:6px;font-size:12px;text-align:left;width:100%}
+.slice.on{background:var(--acb)}
+.slice .sw{width:9px;height:9px;border-radius:2px;flex:none}
+.slice .lb{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slice .pc{width:34px;text-align:right;color:var(--t2)}
+.dfunnel{width:100%;height:auto;display:block;overflow:visible;max-height:260px}
+.dfunnel text{font-family:inherit}
+.dfunnel polygon:hover{filter:brightness(1.08)}
+.dheat{display:flex;flex-direction:column;justify-content:center;gap:3px}
+.dheat .hr{display:flex;gap:2px;align-items:center}
+.dheat .hl{flex:none;font-size:11px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dheat .hc{flex:1 1 0;height:22px;border-radius:3px}
+.dheat .hc:hover{filter:brightness(1.08);outline:1px solid var(--t2)}
+.dheat .hx{display:flex;justify-content:space-between;font-size:11px;color:var(--t2)}
+.dheat .hs{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:11px;color:var(--t2)}
+.dheat .hs i{width:90px;height:8px;border-radius:4px;display:block}
+.dgauges{display:flex;flex-direction:column;justify-content:space-around;gap:8px;min-height:220px}
+.gauge{display:flex;flex-direction:column;gap:4px}
+.gauge .r{display:flex;justify-content:space-between;font-size:12px}
+.gauge .d{font-size:11px}
+.gauge .d.up{color:var(--up)}.gauge .d.dn{color:var(--dn)}
+.gauge .bar{height:8px;border-radius:4px;background:var(--acb)}
+.gauge .bar i{display:block;height:8px;border-radius:4px;background:var(--c1)}
+.dscatter{position:relative;height:220px;padding:18px 70px 24px 42px;box-sizing:border-box}
+.dscatter .pl{position:relative;height:100%;border-left:1px solid var(--bd);border-bottom:1px solid var(--bd)}
+.dscatter .tk{position:absolute;left:0;right:0;border-top:1px solid var(--gr)}
+.dscatter .tk span{position:absolute;right:100%;top:-8px;margin-right:6px;font-size:11px;color:var(--t2)}
+.dscatter .dot{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;display:grid;place-items:center}
+.dscatter .dot i{width:11px;height:11px;border-radius:50%;background:var(--c1);box-shadow:0 0 0 2px var(--sf)}
+.dscatter .dot span{position:absolute;left:22px;top:5px;font-size:11px;white-space:nowrap;color:var(--t2)}
+.dscatter .ax{position:absolute;top:100%;margin-top:4px;font-size:11px;color:var(--t2)}
+.dscatter .ay{position:absolute;left:4px;top:-17px;font-size:11px;color:var(--t2)}
+/* Popover + tooltip */
+#dashPop{position:fixed;z-index:1060;min-width:180px;max-width:300px;max-height:min(360px,70vh);overflow:auto;background:var(--fui-surface);color:var(--fui-ink);border:1px solid var(--fui-border);border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.16);padding:6px;display:flex;flex-direction:column;font-size:12.5px}
+#dashPop .pi{display:flex;gap:8px;align-items:center;min-height:30px;padding:4px 8px;border:0;border-radius:6px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}
+#dashPop .pi:hover{background:var(--fui-surface-muted)}
+#dashPop .pi .mk{width:14px;color:var(--act,#1a5fb8);font-weight:700;flex:none}
+#dashPop .pi .t{flex:1;min-width:0}
+#dashPop .pi .ct{color:var(--fui-ink-muted);font-size:11.5px}
+#dashPop .ph{font-size:11.5px;color:var(--fui-ink-muted);padding:4px 8px 6px}
+#dashTip{position:fixed;z-index:1070;pointer-events:none;background:var(--fui-ink);color:var(--fui-ink-invert);border-radius:8px;padding:7px 10px;font-size:11.5px;box-shadow:0 6px 18px rgba(0,0,0,.2);white-space:nowrap;display:none}
+#dashTip .tt{opacity:.8;margin-bottom:2px}
+#dashTip .tr{display:flex;gap:8px;align-items:center}
+#dashTip .tr i{width:10px;height:3px;display:block;flex:none}
+#dashTip .tr span{opacity:.85}
+.dash .apexcharts-tooltip{font-family:inherit}
+</style>
+@endpush
+
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <div>
-        <h4 class="fw-bold mb-0">Good {{ now()->hour < 12 ? 'Morning' : (now()->hour < 17 ? 'Afternoon' : 'Evening') }}, {{ auth()->user()->name }} 👋</h4>
-        <p class="text-muted small mb-0">{{ now()->format('d-m-Y') }}</p>
+<div class="dash" id="dash">
+    <div class="dash-head">
+        <div style="min-width:0">
+            <h1>Dashboard</h1>
+            <div class="range" id="dashRange">Leads created in the last 30 days</div>
+        </div>
+        <div class="dash-actions">
+            <button type="button" class="btn-ghost hv" data-act="cmp" id="dashCmp" aria-pressed="true">Compare <span id="dashCmpWord">on</span></button>
+            <button type="button" class="btn-ghost hv" data-act="custom" aria-haspopup="true">Customise cards</button>
+            <button type="button" class="btn-ghost hv" data-act="export" title="Download every card on this tab as CSV"><i class="bi bi-download"></i> Export</button>
+            <a href="{{ route('leads.create') }}" class="btn-solid mk"><i class="bi bi-plus-lg"></i> New lead</a>
+        </div>
     </div>
-    <a href="{{ route('leads.create') }}" class="btn btn-primary">
-        <i class="bi bi-plus-lg me-1"></i> New Lead
-    </a>
+
+    <section class="panel dash-filters" aria-label="Filters">
+        <div class="row1">
+            <div class="seg" id="dashPresets"></div>
+            <label class="dt">From <input type="text" id="dashFrom" aria-label="From date"></label>
+            <label class="dt">To <input type="text" id="dashTo" aria-label="To date"></label>
+            <div class="match"><strong id="dashMatch" style="color:var(--tx)">…</strong> leads match</div>
+        </div>
+        <div class="row2" id="dashFilterBtns"></div>
+        <div class="chips" id="dashChips" hidden></div>
+    </section>
+
+    <div class="panel dash-tabs" id="dashTabs" role="tablist"></div>
+
+    <div class="dash-k" id="dashKpis"></div>
+    <div class="panel dash-minis" id="dashMinis"></div>
+
+    <div class="dash-grid" id="dashGrid"></div>
+    <div id="dashNoCards" class="text-center py-5" style="color:var(--t2)" hidden>Every card on this tab is hidden. Use Customise cards to bring them back.</div>
 </div>
-
-@php
-    $isSingleDay = $from->isSameDay($to);
-    $periodLabel = $isSingleDay
-        ? ($from->isToday() ? 'Today' : $from->format('d-m-Y'))
-        : $from->format('d-m-Y') . ' to ' . $to->format('d-m-Y');
-    $presets = [
-        'Today'      => [today(), today()],
-        'Yesterday'  => [today()->subDay(), today()->subDay()],
-        '7 days'     => [today()->subDays(6), today()],
-        '30 days'    => [today()->subDays(29), today()],
-        'This month' => [today()->startOfMonth(), today()],
-        'Last month' => [today()->subMonthNoOverflow()->startOfMonth(), today()->subMonthNoOverflow()->endOfMonth()],
-    ];
-@endphp
-
-<!-- Period: one range picker; picking a range (or a preset) reloads the page for it. -->
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-body py-2">
-        <form method="get" action="{{ route('dashboard') }}" class="d-flex flex-wrap align-items-center gap-2" id="periodForm">
-            <input type="hidden" name="from" value="{{ $from->toDateString() }}">
-            <input type="hidden" name="to" value="{{ $to->toDateString() }}">
-            <div class="btn-group btn-group-sm">
-                @foreach($presets as $label => [$pFrom, $pTo])
-                    @php $active = $pFrom->isSameDay($from) && $pTo->isSameDay($to); @endphp
-                    <a href="{{ route('dashboard', ['from' => $pFrom->toDateString(), 'to' => $pTo->toDateString()]) }}"
-                       class="btn {{ $active ? 'btn-secondary' : 'btn-outline-secondary' }}">{{ $label }}</a>
-                @endforeach
-            </div>
-            <div class="input-group input-group-sm" style="width: 320px">
-                <span class="input-group-text"><i class="bi bi-calendar-range me-1"></i>Period</span>
-                <input type="text" class="form-control" id="periodRange" aria-label="Date range">
-            </div>
-            <div class="ms-auto fw-semibold small">{{ $periodLabel }}</div>
-        </form>
-    </div>
-</div>
-
-<!-- KPI Cards -->
-<div class="row g-3 mb-4">
-    @php
-    // Tone names, not hex: the design system owns the palette so these cards
-    // follow light/dark and any future rebrand automatically.
-    $p = $isSingleDay && $from->isToday() ? 'Today' : $periodLabel;
-    $cards = [
-        ['label' => "Leads · $p",          'value' => $metrics['todayLeads'],        'icon' => 'bi-people',            'tone' => 'primary'],
-        ['label' => 'Active Leads',        'value' => $metrics['activeLeads'],       'icon' => 'bi-graph-up-arrow',    'tone' => 'info'],
-        ['label' => "Calls · $p",          'value' => $metrics['todayCalls'],        'icon' => 'bi-telephone',         'tone' => 'success'],
-        ['label' => "Follow-Ups · $p",     'value' => $metrics['todayFollows'],      'icon' => 'bi-alarm',             'tone' => 'warning'],
-        ['label' => 'Overdue Follow-Ups',  'value' => $metrics['overdueFollows'],    'icon' => 'bi-exclamation-triangle', 'tone' => 'danger'],
-        ['label' => "Appointments · $p",   'value' => $metrics['todayAppointments'], 'icon' => 'bi-calendar-check',    'tone' => 'info'],
-        ['label' => "Conversions · $p",    'value' => $metrics['monthlyConversions'],'icon' => 'bi-trophy',            'tone' => 'success'],
-        ['label' => 'Total Leads',         'value' => $metrics['totalLeads'],        'icon' => 'bi-database',          'tone' => 'secondary'],
-    ];
-    @endphp
-
-    @foreach($cards as $card)
-    <div class="col-6 col-md-3">
-        <div class="card stat-card h-100 shadow-sm">
-            <div class="card-body d-flex align-items-center gap-3">
-                <div class="icon-box bg-{{ $card['tone'] }}-subtle text-{{ $card['tone'] }}">
-                    <i class="bi {{ $card['icon'] }}"></i>
-                </div>
-                <div class="min-w-0">
-                    <div class="fw-semibold lh-1 mb-1" style="font-size:19px;letter-spacing:-.02em">
-                        {{ number_format($card['value']) }}
-                    </div>
-                    <div class="text-muted small text-truncate">{{ $card['label'] }}</div>
-                </div>
-            </div>
-        </div>
-    </div>
-    @endforeach
-</div>
-
-@if($team)
-<!-- Team performance: the sheet management tracks, per agent -->
-<div class="card shadow-sm border-0 mb-4">
-    <div class="card-header bg-transparent d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div>
-            <h6 class="mb-0 fw-semibold">Team Performance · {{ $periodLabel }}</h6>
-            <div class="text-muted small">
-                DM Camp Count <strong>{{ number_format($team['summary']['dm_camp_count']) }}</strong>
-                <span class="mx-1">·</span>
-                Total Leads count <strong>{{ number_format($team['summary']['total_leads']) }}</strong>
-            </div>
-        </div>
-        <div class="text-muted small">FTD = visits on {{ $to->format('d-m-Y') }} · MTD = visits {{ $to->copy()->startOfMonth()->format('d-m') }} to {{ $to->format('d-m-Y') }}</div>
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-sm table-hover text-center align-middle mb-0" id="teamTable">
-                <thead class="table-light">
-                    <tr>
-                        <th rowspan="2" class="text-start">Agent Name</th>
-                        <th rowspan="2">Dial Count</th>
-                        <th rowspan="2">Connected</th>
-                        <th rowspan="2">Not connected</th>
-                        <th rowspan="2">Missed calls</th>
-                        <th rowspan="2">Appointmented</th>
-                        <th rowspan="2">Visited</th>
-                        <th rowspan="2">Missed visit</th>
-                        <th colspan="{{ max($team['centers']->count(), 1) }}">Center wise visit</th>
-                        <th rowspan="2" title="Visits for the day">FTD</th>
-                        <th rowspan="2" title="Visits month to date">MTD</th>
-                    </tr>
-                    <tr>
-                        @forelse($team['centers'] as $center)
-                            <th class="fw-normal small">{{ $center->name }}</th>
-                        @empty
-                            <th>—</th>
-                        @endforelse
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse($team['rows'] as $row)
-                        <tr>
-                            <td class="text-start fw-semibold">{{ $row['agent'] }}</td>
-                            <td>{{ $row['dials'] }}</td>
-                            <td class="text-success">{{ $row['connected'] }}</td>
-                            <td>{{ $row['not_connected'] }}</td>
-                            <td class="{{ $row['missed_calls'] ? 'text-danger' : '' }}">{{ $row['missed_calls'] }}</td>
-                            <td>{{ $row['appointments_booked'] }}</td>
-                            <td class="text-success">{{ $row['visited'] }}</td>
-                            <td class="{{ $row['missed_visits'] ? 'text-danger' : '' }}">{{ $row['missed_visits'] }}</td>
-                            @forelse($team['centers'] as $center)
-                                <td>{{ $row['visits_by_center'][$center->id] ?? 0 }}</td>
-                            @empty
-                                <td>—</td>
-                            @endforelse
-                            <td>{{ $row['visits_ftd'] }}</td>
-                            <td>{{ $row['visits_mtd'] }}</td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="{{ 10 + max($team['centers']->count(), 1) }}" class="text-muted py-3">No active telecallers.</td></tr>
-                    @endforelse
-                </tbody>
-                @if(count($team['rows']) > 1)
-                <tfoot class="table-light fw-semibold">
-                    <tr>
-                        <td class="text-start">Team</td>
-                        <td>{{ $team['totals']['dials'] }}</td>
-                        <td>{{ $team['totals']['connected'] }}</td>
-                        <td>{{ $team['totals']['not_connected'] }}</td>
-                        <td>{{ $team['totals']['missed_calls'] }}</td>
-                        <td>{{ $team['totals']['appointments_booked'] }}</td>
-                        <td>{{ $team['totals']['visited'] }}</td>
-                        <td>{{ $team['totals']['missed_visits'] }}</td>
-                        @forelse($team['centers'] as $center)
-                            <td>{{ $team['totals']['visits_by_center'][$center->id] ?? 0 }}</td>
-                        @empty
-                            <td>—</td>
-                        @endforelse
-                        <td>{{ $team['totals']['visits_ftd'] }}</td>
-                        <td>{{ $team['totals']['visits_mtd'] }}</td>
-                    </tr>
-                </tfoot>
-                @endif
-            </table>
-        </div>
-    </div>
-</div>
-@endif
-
-<!-- Charts: the analytics for this period, over the leads created in it -->
-<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-    <div>
-        <h6 class="mb-0 fw-semibold">Leads · {{ $periodLabel }}</h6>
-        <div class="text-muted small">Counted on the date the lead was created</div>
-    </div>
-    @can('reports.view')
-        <a href="{{ route('analytics.index', ['from' => $from->toDateString(), 'to' => $to->toDateString()]) }}" class="btn btn-sm btn-outline-primary">
-            <i class="bi bi-speedometer2 me-1"></i>Full analytics
-        </a>
-    @endcan
-</div>
-
-<div class="row g-3 mb-4">
-    <div class="col-lg-8">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">Conversion funnel</div>
-                <div class="an-sub">Each step is a share of the leads created in the period</div>
-            </div>
-            <div class="card-body"><div id="chartFunnel" style="min-height:300px"></div></div>
-        </div>
-    </div>
-    <div class="col-lg-4">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">Leads by channel</div>
-                <div class="an-sub">Where the enquiries came from</div>
-            </div>
-            <div class="card-body"><div id="chartChannels" style="min-height:300px"></div></div>
-        </div>
-    </div>
-    <div class="col-lg-8">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">Leads, bookings and visits by day</div>
-                <div class="an-sub">New leads each day, with the consultations booked and visited for them</div>
-            </div>
-            <div class="card-body"><div id="chartTrend" style="min-height:300px"></div></div>
-        </div>
-    </div>
-    <div class="col-lg-4">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">Pipeline stage</div>
-                <div class="an-sub">Where these leads stand today</div>
-            </div>
-            <div class="card-body"><div id="chartStages" style="min-height:300px"></div></div>
-        </div>
-    </div>
-    <div class="col-lg-7">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">When leads arrive</div>
-                <div class="an-sub">Leads created by weekday and hour — darker is busier</div>
-            </div>
-            <div class="card-body" style="overflow-x:auto"><div id="chartHeat" style="min-height:300px;min-width:420px"></div></div>
-        </div>
-    </div>
-    <div class="col-lg-5">
-        <div class="card shadow-sm border-0 h-100">
-            <div class="card-header bg-transparent an-head">
-                <div class="an-title">Top lead sources</div>
-                <div class="an-sub">The source each enquiry was recorded under</div>
-            </div>
-            <div class="card-body"><div id="chartSources" style="min-height:300px"></div></div>
-        </div>
-    </div>
-</div>
-
-<!-- Recent Leads -->
-<div class="card shadow-sm border-0">
-    <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
-        <h6 class="mb-0 fw-semibold">Recent Leads</h6>
-        <a href="{{ route('leads.index') }}" class="btn btn-sm btn-outline-primary">View All</a>
-    </div>
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover mb-0" id="recentLeadsTable">
-                <thead class="table-light">
-                    <tr>
-                        <th>Name</th><th>Mobile</th><th>Source</th>
-                        <th>Stage</th><th>Assigned To</th><th>Date</th><th></th>
-                    </tr>
-                </thead>
-                <tbody></tbody>
-            </table>
-        </div>
-    </div>
-</div>
+<div id="dashTip" role="tooltip"></div>
 @endsection
-
-@include('analytics._charts')
 
 @push('scripts')
 <script>
-// Period: the range picker fills the hidden from/to and submits, so the
-// server-rendered cards and team table move with it.
-flatpickr('#periodRange', {
-    mode: 'range', altInput: true, altFormat: 'd M Y', dateFormat: 'Y-m-d', maxDate: 'today',
-    defaultDate: [@json($from->toDateString()), @json($to->toDateString())],
-    onClose(dates, _s, fp) {
-        if (dates.length !== 2) return;
-        const from = fp.formatDate(dates[0], 'Y-m-d'), to = fp.formatDate(dates[1], 'Y-m-d');
-        if (from === $('#periodForm [name=from]').val() && to === $('#periodForm [name=to]').val()) return;
-        $('#periodForm [name=from]').val(from);
-        $('#periodForm [name=to]').val(to);
-        $('#periodForm')[0].submit();
+window.DASH = {
+    config:  @json($config),
+    filters: @json($filters),
+    options: @json($options),
+    urls: {
+        summary: @json(route('dashboard.summary')),
+        card:    @json(route('dashboard.card', ['id' => '__ID__'])),
+        options: @json(route('dashboard.options', ['key' => '__KEY__'])),
+        page:    @json(route('dashboard')),
     },
-});
-
-// Charts for the same period, scoped to the leads this user may see.
-$.get(@json(route('analytics.data')), { from: @json($from->toDateString()), to: @json($to->toDateString()) })
-    .done(res => {
-        const C = window.CrmCharts;
-        C.funnel('#chartFunnel', res.funnel);
-        C.donut('#chartChannels', res.channels, 'leads');
-        C.trend('#chartTrend', res.trend);
-        C.bars('#chartStages', res.stages, 'Leads', res.stages.map(s => s.color), 'No leads in this period.');
-        C.heat('#chartHeat', res.heatmap);
-        C.bars('#chartSources', res.sources, 'Leads', ['#2c7be5'], 'No leads in this period.');
-    })
-    .fail(() => ['#chartFunnel', '#chartChannels', '#chartTrend', '#chartStages', '#chartHeat', '#chartSources']
-        .forEach(id => window.CrmCharts.empty(id, 'Could not load the charts.')));
-
-// Recent leads mini-table
-$('#recentLeadsTable').DataTable({
-    processing: true, serverSide: true,
-    ajax: '{{ route("leads.index") }}',
-    columns: [
-        { data: 'name', defaultContent: '—' },
-        { data: 'mobile' },
-        { data: 'source.name', defaultContent: '—' },
-        { data: 'stage_badge', orderable: false },
-        // Rendered from a relation; not a real column, so it cannot be sorted or searched server-side.
-        { data: 'assigned_to.name', defaultContent: 'Unassigned', orderable: false, searchable: false },
-        { data: 'created_at', render: d => FUI.date(d) },
-        { data: 'action', orderable: false, searchable: false },
-    ],
-    pageLength: 10, ordering: false,
-    dom: 'tp',
-    language: { emptyTable: FUI.emptyState('bi-alarm', 'Nothing due right now') },
-});
+};
 </script>
+<script src="{{ asset('js/dashboard.js') }}?v={{ @filemtime(public_path('js/dashboard.js')) ?: '1' }}"></script>
 @endpush

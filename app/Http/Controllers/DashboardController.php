@@ -2,36 +2,85 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Campaign;
+use App\Models\Center;
+use App\Models\LeadSource;
+use App\Models\PipelineStage;
+use App\Models\User;
 use App\Services\DashboardService;
+use App\Services\Reports\AgentPerformanceReport;
+use App\Services\Reports\CrmAnalytics;
+use App\Support\AcquisitionChannel;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
+/**
+ * The dashboard: the whole CRM in cards, over a date range and filters.
+ * The page renders the filter bar and the card registry; every number
+ * comes from summary() and card(), scoped to what the user may see.
+ */
 class DashboardController extends Controller
 {
-    public function __construct(private DashboardService $service) {}
+    public function __construct(private DashboardService $service, private CrmAnalytics $analytics) {}
 
     public function index(Request $request)
+    {
+        $user = $request->user();
+
+        return view('dashboard.index', [
+            'filters' => CrmAnalytics::filters($request->all()),
+            'config'  => CrmAnalytics::config($user),
+            'options' => [
+                'center_id'      => Center::active()->orderBy('name')->pluck('name', 'id'),
+                // Supervisors pick any agent; an agent's own list is only ever theirs.
+                'assigned_to'    => $user->can('view_all_leads') || $user->hasRole(['Super Admin', 'Management', 'Marketing Head', 'Center Manager'])
+                    ? User::active()->whereHas('roles', fn ($q) => $q->whereIn('name', AgentPerformanceReport::AGENT_ROLES))->orderBy('name')->pluck('name', 'id')
+                    : collect([$user->id => $user->name]),
+                'lead_source_id' => LeadSource::active()->orderBy('name')->pluck('name', 'id'),
+                'channel'        => collect(AcquisitionChannel::options()),
+                'campaign_id'    => Campaign::orderByDesc('id')->pluck('name', 'id'),
+                'stage_id'       => PipelineStage::active()->orderBy('sort_order')->pluck('name', 'id'),
+                'status'         => collect(CrmAnalytics::STATUSES),
+                'score_band'     => collect(CrmAnalytics::SCORES),
+            ],
+        ]);
+    }
+
+    public function summary(Request $request): JsonResponse
+    {
+        $this->validateRange($request);
+
+        return response()->json($this->analytics->summary($request->user(), CrmAnalytics::filters($request->all())));
+    }
+
+    public function card(Request $request, string $id): JsonResponse
+    {
+        $this->validateRange($request);
+        abort_unless(array_key_exists($id, CrmAnalytics::cards()), 404);
+
+        return response()->json($this->analytics->card(
+            $request->user(),
+            CrmAnalytics::filters($request->all()),
+            $id,
+            $request->only(['type', 'ms', 'dim', 'gran', 'sub'])
+        ));
+    }
+
+    public function options(Request $request, string $key): JsonResponse
+    {
+        $this->validateRange($request);
+        abort_unless(array_key_exists($key, CrmAnalytics::FILTERS), 404);
+
+        return response()->json($this->analytics->options($request->user(), CrmAnalytics::filters($request->all()), $key));
+    }
+
+    private function validateRange(Request $request): void
     {
         $request->validate([
             'from' => ['nullable', 'date'],
             'to'   => ['nullable', 'date'],
         ]);
-
-        // The period the figures cover: today unless a range is picked. A
-        // range given backwards is simply swapped.
-        $from = $request->filled('from') ? \Illuminate\Support\Carbon::parse($request->from)->startOfDay() : today();
-        $to   = $request->filled('to') ? \Illuminate\Support\Carbon::parse($request->to)->startOfDay() : $from->copy();
-        if ($to->lt($from)) {
-            [$from, $to] = [$to, $from];
-        }
-
-        $user    = Auth::user();
-        $metrics = $this->service->getMetrics($user, $from, $to);
-        $team    = $this->service->getTeamPerformance($user, $from, $to);
-
-        // The charts load from analytics.data for the same period, so they
-        // follow the range the way the cards and the team table do.
-        return view('dashboard.index', compact('user', 'metrics', 'team', 'from', 'to'));
     }
 
     public function pipeline(Request $request)
