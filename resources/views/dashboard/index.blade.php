@@ -172,6 +172,7 @@
 .dheatg .hc:hover{filter:brightness(1.08);outline:1px solid var(--t2)}
 .dheatg .ft .hv2{font-size:10.5px;color:var(--t2);text-align:center;font-variant-numeric:tabular-nums}
 .dheatg .ft{padding-top:3px;border-top:1px dashed var(--bd)}
+.dheatg .ft.sm .hv2{font-size:9.5px;letter-spacing:-.02em;overflow:hidden}
 .dheatg .hs{display:flex;gap:4px;align-items:center;justify-content:flex-end;font-size:11px;color:var(--t2);margin-top:4px}
 .dheatg .hs i{width:14px;height:12px;border-radius:3px;display:block}
 .dheatg .hs span:first-child{margin-right:3px}.dheatg .hs span:last-child{margin-left:3px}

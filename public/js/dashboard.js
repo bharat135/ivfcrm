@@ -540,14 +540,16 @@
         const hours = hourRange(rows.map(x => x.hours));
         const c1 = css('--c1'), steps = [.12, .28, .46, .66, .9];
         const bg = v => +v ? rgba(c1, steps[Math.min(4, Math.ceil((+v) / mx * 5) - 1)]) : 'var(--mu)';
-        const lw = wd ? 44 : 128;
+        /* Narrow cards (half width) get a shorter name column and a compact footer: bare numbers, the % is in the row label. */
+        const narrow = !wd && (body.clientWidth - 128) / Math.max(1, hours.length) < 26;
+        const lw = wd ? 44 : (narrow ? 96 : 128);
         const cols = 'grid-template-columns:' + lw + 'px repeat(' + hours.length + ',minmax(0,1fr))';
         let h = '<div class="dheatg"><div class="hg hd" style="' + cols + '"><span></span>' + hours.map(x => '<span>' + hr(x) + '</span>').join('') + '</div>';
         rows.forEach(x => {
             h += '<div class="hg' + (x.team ? ' team' : '') + '" style="' + cols + '"><span class="hl" title="' + esc(x.label) + '"><b>' + esc(x.label) + '</b>' + (tot(x) !== null ? '<i>' + fmt(tot(x), k) + '</i>' : '') + '</span>'
                 + hours.map(hh => { const v = x.hours[hh]; return '<span class="hc"' + tipAttr(x.label + ', ' + hrLong(hh), [[c1, fmt(v, k), label(k)]]) + ' style="background:' + bg(v) + '"></span>'; }).join('') + '</div>';
         });
-        if (r.rate) h += '<div class="hg ft" style="' + cols + '"><span class="hl"><b>Connect %</b></span>' + hours.map(hh => '<span class="hv2">' + (+r.rate[hh] ? Math.round(+r.rate[hh]) + '%' : '—') + '</span>').join('') + '</div>';
+        if (r.rate) h += '<div class="hg ft' + (narrow ? ' sm' : '') + '" style="' + cols + '"><span class="hl"><b>Connect %</b></span>' + hours.map(hh => '<span class="hv2"' + tipAttr(hrLong(hh), [[c1, (+r.rate[hh] ? Math.round(+r.rate[hh]) + '%' : '—'), 'Connect rate']]) + '>' + (+r.rate[hh] ? Math.round(+r.rate[hh]) + (narrow ? '' : '%') : '—') + '</span>').join('') + '</div>';
         h += '<div class="hs"><span>Less</span>' + ['var(--mu)'].concat(steps.map(a => rgba(c1, a))).map(x => '<i style="background:' + x + '"></i>').join('') + '<span>More</span></div></div>';
         body.innerHTML = h;
         return { sub };

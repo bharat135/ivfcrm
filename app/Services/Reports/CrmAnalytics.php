@@ -222,7 +222,7 @@ class CrmAnalytics
     public static function tabs(): array
     {
         return [
-            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'callquality', 'futalk', 'channel', 'scorecard', 'stage', 'agenthour', 'hourdisp', 'center:4', 'untouched', 'lost', 'heat', 'wa', 'ttv', 'resp']],
+            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'callquality', 'futalk', 'channel', 'scorecard:6', 'agenthour:6', 'hourdisp:4', 'stage', 'center:4', 'untouched', 'lost', 'heat', 'wa', 'ttv', 'resp']],
             'l' => ['label' => 'Leads',        'cards' => ['trend', 'channel', 'stage', 'heat', 'lost', 'quality', 'score', 'profile', 'untouched:6']],
             'c' => ['label' => 'Calls',        'cards' => ['calltrend', 'callquality', 'agenthour', 'hourdisp', 'futalk', 'scorecard', 'rates', 'outcome', 'talk', 'callteam', 'callheat', 'cq', 'resp', 'wa:6', 'fu:6', 'untouched:6']],
             'a' => ['label' => 'Appointments', 'cards' => ['appttrend', 'funnel', 'appt', 'apptwd', 'ttv', 'doctor:6', 'center', 'agents', 'fu:6']],
