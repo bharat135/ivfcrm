@@ -315,6 +315,7 @@
         const p = Object.assign(baseParams(), { type: c.type, ms: c.ms || '', dim: c.dim || '', gran: c.gran, sub: c.sub || '' });
         const key = id + '|' + JSON.stringify(p);
         renderChrome(id, c);
+        delete pageOf[id];
         if (cache[key]) { data[id] = cache[key]; renderBody(id, c); return; }
         pending[id] = key;
         el.querySelector('.dbody').classList.add('loading');
@@ -632,17 +633,29 @@
         return { sub, legend: ser.map((x, i) => legendItem(x.label, num(x.total), colors[i])).join('') };
     }
 
+    /* Lists show five rows a page. Returns the rows of the current page, their offset and the controls. */
+    function paged(id, rows, per) {
+        per = per || 5;
+        const pages = Math.max(1, Math.ceil(rows.length / per)), pg = Math.min(pageOf[id] || 0, pages - 1), start = pg * per;
+        const html = pages > 1 ? '<div class="pager"><span>' + (start + 1) + '–' + Math.min(rows.length, start + per) + ' of ' + rows.length + '</span><span class="pg">'
+            + '<button type="button" data-act="page" data-id="' + id + '" data-v="' + (pg - 1) + '"' + (pg === 0 ? ' disabled' : '') + ' aria-label="Previous page">‹</button>'
+            + Array.from({ length: pages }, (_, i) => '<button type="button" data-act="page" data-id="' + id + '" data-v="' + i + '" aria-pressed="' + (i === pg ? 'true' : 'false') + '">' + (i + 1) + '</button>').join('')
+            + '<button type="button" data-act="page" data-id="' + id + '" data-v="' + (pg + 1) + '"' + (pg === pages - 1 ? ' disabled' : '') + ' aria-label="Next page">›</button></span></div>' : '';
+        return { rows: rows.slice(start, start + per), start, html };
+    }
+
     // Scorecard table -------------------------------------------------------------
     function renderTable(id, c, def, r, body) {
         const rows = r.rows.slice().sort((a, b) => (+b.values.icR || 0) - (+a.values.icR || 0) || (+b.values.calls || 0) - (+a.values.calls || 0));
         const mxCalls = Math.max(1, ...rows.map(x => +x.values.calls || 0)), canF = !!r.filterKey;
         const pal = P(), tc = pal.s[2], nc = pal.s[4], gc = pal.s[5];
+        const pgd = paged(id, rows);
         body.innerHTML = '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>#</th><th>Telecaller</th><th class="n">Calls</th><th>Connected / not answered</th><th class="n">Leads</th><th class="n">Int.</th><th>Int. / connect</th><th class="n">SV</th></tr></thead><tbody>'
-            + rows.map((x, i) => { const v = x.values, calls = +v.calls || 0, conn = +v.conn || 0, na = Math.max(0, calls - conn), ic = +v.icR || 0;
-                return '<tr' + ((S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td class="rk">' + (i + 1) + '</td><td><button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td><td class="n">' + num(calls) + '</td>'
+            + pgd.rows.map((x, i) => { const v = x.values, calls = +v.calls || 0, conn = +v.conn || 0, na = Math.max(0, calls - conn), ic = +v.icR || 0;
+                return '<tr' + ((S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td class="rk">' + (pgd.start + i + 1) + '</td><td><button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td><td class="n">' + num(calls) + '</td>'
                     + '<td><span class="bar2"' + tipAttr(x.label, [[tc, num(conn), 'connected'], [nc, num(na), 'not answered']]) + '><i style="width:' + (conn / mxCalls * 100) + '%;background:' + tc + '"></i><i style="width:' + (na / mxCalls * 100) + '%;background:' + nc + '"></i></span></td>'
                     + '<td class="n">' + num(v.leads) + '</td><td class="n">' + num(v.interested) + '</td><td><span class="bar1"><i style="width:' + Math.min(100, ic) + '%;background:' + gc + '"></i></span><b>' + Math.round(ic) + '%</b></td><td class="n">' + num(v.visited) + '</td></tr>'; }).join('')
-            + '</tbody></table></div>';
+            + '</tbody></table></div>' + pgd.html;
         return { sub: 'Ranked by interested leads per connected call' + (canF ? '. Click a name to filter the dashboard' : ''), legend: legendItem('Connected', '', tc) + legendItem('Not answered', '', nc) + legendItem('SV = site visits', '', 'transparent') };
     }
 
@@ -652,12 +665,12 @@
         if (!r.rows.length) return { sub, empty: true };
         const pal = P(), col = i => r.legend[i].key === '' ? pal.o : pal.s[i % 8];
         const mx = Math.max(1, ...r.rows.map(x => +x.total));
-        const canF = !!r.filterKey;
-        body.innerHTML = '<div class="brows">' + r.rows.map(x => {
+        const canF = !!r.filterKey, pgd = paged(id, r.rows);
+        body.innerHTML = '<div class="brows">' + pgd.rows.map(x => {
             const on = canF && (S.f[r.filterKey] || []).includes(String(x.key));
             return '<button type="button" class="brow' + (canF ? ' hv' : ' nf') + (on ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, x.segments.map((s, i) => [col(i), num(s.count), s.label])) + '>'
                 + '<span class="lb">' + esc(x.label) + '</span><span class="track">' + x.segments.map((s, i) => s.count ? '<span style="width:' + (s.count / mx * 100) + '%;background:' + col(i) + '"></span>' : '').join('') + '</span><span class="vl">' + num(x.total) + '</span></button>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' + pgd.html;
         return { sub: sub + (canF ? '. Click one to filter the dashboard' : ''), legend: r.legend.map((l, i) => legendItem(l.label, num(l.count), col(i))).join('') };
     }
 
@@ -682,12 +695,12 @@
         // Horizontal bars (also the fallback for donuts of rates)
         const rateLike = f === 'pct' || f === 'avg' || ['cpl', 'cpv', 'cpc'].includes(k);
         if (t === 'bar' || (t === 'donut' && rateLike)) {
-            const mx = Math.max(1e-9, ...rows.map(x => +x.values[k] || 0));
-            body.innerHTML = '<div class="brows">' + rows.map(x => {
+            const mx = Math.max(1e-9, ...rows.map(x => +x.values[k] || 0)), pgd = paged(id, rows);
+            body.innerHTML = '<div class="brows">' + pgd.rows.map(x => {
                 const v = x.values[k];
                 return '<button type="button" class="brow' + (canF ? ' hv' : ' nf') + (act(x.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, [[css('--c1'), fmt(v, k), label(k)]]) + '>'
                     + '<span class="lb">' + esc(x.label) + '</span><span class="track"><span class="single" style="width:' + ((+v || 0) / mx * 100) + '%;background:var(--c1);min-width:' + (+v ? 2 : 0) + 'px"></span></span><span class="vl">' + fmt(v, k) + '</span></button>';
-            }).join('') + '</div>';
+            }).join('') + '</div>' + pgd.html;
             return { sub: sub + clickHint };
         }
 
@@ -723,12 +736,12 @@
             const extra = (def.extra || []).filter(q => rows.some(x => x.values[q] !== undefined));
             let table = '';
             if (extra.length) {
-                const per = 5, pages = Math.ceil(rows.length / per), pg = Math.min(pageOf[id] || 0, pages - 1), page = rows.slice(pg * per, pg * per + per);
+                const pgd = paged(id, rows), page = pgd.rows;
                 const short = { contactR: 'Ans.', interested: 'Int.', dpl: 'Dials/lead' };
                 table = '<table class="dtable mini"><thead><tr><th>' + esc(DIMS[dim] || dim) + '</th>' + extra.map(q => '<th class="n">' + esc(short[q] || label(q)) + '</th>').join('') + '</tr></thead><tbody>'
                     + page.map(x => '<tr' + (act(x.key) ? ' class="on"' : '') + '><td><button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td>'
                         + extra.map(q => '<td class="n">' + (q === 'dpl' ? '<span class="pillv ' + ((+x.values[q] || 0) > 5 ? 'warn' : 'good') + '">' + fmt(x.values[q], q) + '</span>' : fmt(x.values[q], q)) + '</td>').join('') + '</tr>').join('')
-                    + '</tbody></table>' + (pages > 1 ? '<div class="pager"><span>' + (pg * per + 1) + '–' + Math.min(rows.length, pg * per + per) + ' of ' + rows.length + '</span><span class="pg"><button type="button" data-act="page" data-id="' + id + '" data-v="' + (pg - 1) + '"' + (pg === 0 ? ' disabled' : '') + '>‹</button>' + Array.from({ length: pages }, (_, i) => '<button type="button" data-act="page" data-id="' + id + '" data-v="' + i + '" aria-pressed="' + (i === pg ? 'true' : 'false') + '">' + (i + 1) + '</button>').join('') + '<button type="button" data-act="page" data-id="' + id + '" data-v="' + (pg + 1) + '"' + (pg === pages - 1 ? ' disabled' : '') + '>›</button></span></div>' : '');
+                    + '</tbody></table>' + pgd.html;
             }
             body.innerHTML = '<div class="ddonut' + (extra.length ? ' compact' : '') + '"><div class="ring"></div><div class="slices">' + slices.map(s =>
                 '<button type="button" class="slice' + (canF && s.key !== '__other' ? ' hv' : ' nf') + (act(s.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(s.key) + '"><span class="sw" style="background:' + s.color + '"></span><span class="lb">' + esc(s.label) + '</span><strong>' + fmt(s.v, k) + '</strong><span class="pc">' + Math.round(s.v / tot * 100) + '%</span></button>').join('') + '</div></div>' + table;
