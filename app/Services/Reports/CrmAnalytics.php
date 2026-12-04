@@ -97,6 +97,9 @@ class CrmAnalytics
     {
         static $m = null;
 
+        $connected = "(call_logs.status IN ('answered', 'completed') OR COALESCE(call_logs.talk_seconds, 0) > 0)";
+        $wrong     = 'call_logs.disposition_id IN (' . self::dispList(['wrong', 'invalid']) . ')';
+
         return $m ??= [
             'leads'      => ['Leads', 'leads', 'COUNT(*)', 'count'],
             'contacted'  => ['Contacted', 'leads', 'SUM(leads.first_contacted_at IS NOT NULL OR leads.contact_attempts > 0)', 'count'],
@@ -121,12 +124,21 @@ class CrmAnalytics
             'allcalls'   => ['Calls', 'calls', 'COUNT(*)', 'count'],
             'qsum'       => ['Quality total', 'calls', 'SUM(call_audits.quality_score)', 'count'],
             'qcnt'       => ['Audited calls', 'calls', 'COUNT(call_audits.quality_score)', 'count'],
+            'talk'       => ['Talk time', 'calls', 'SUM(COALESCE(call_logs.talk_seconds, 0))', 'dur'],
+            // Outbound call outcomes, one bucket per call: answered, rang out, never connected, wrong number.
+            'ansok'      => ['Answered', 'calls', "SUM(call_logs.direction = 'outbound' AND $connected AND NOT ($wrong))", 'count'],
+            'npu'        => ['Not picked up', 'calls', "SUM(call_logs.direction = 'outbound' AND NOT $connected AND COALESCE(call_logs.status, '') IN ('no_answer', 'busy', 'ringing'))", 'count'],
+            'ncon'       => ['Not connected', 'calls', "SUM(call_logs.direction = 'outbound' AND NOT $connected AND COALESCE(call_logs.status, '') NOT IN ('no_answer', 'busy', 'ringing'))", 'count'],
+            'wrong'      => ['Wrong number', 'calls', "SUM(call_logs.direction = 'outbound' AND $wrong)", 'count'],
 
             'appts'      => ['Appointments', 'appointments', 'COUNT(*)', 'count'],
             'avisited'   => ['Visited', 'appointments', "SUM(appointments.status = 'visited')", 'count'],
             'anoshow'    => ['No show', 'appointments', "SUM(appointments.status = 'no_show')", 'count'],
             'fus'        => ['Follow-ups', 'followups', 'COUNT(*)', 'count'],
             'fuoverdue'  => ['Overdue follow-ups', 'followups', "SUM(follow_ups.status = 'pending' AND follow_ups.scheduled_at < NOW())", 'count'],
+            'fudone'     => ['Done', 'followups', "SUM(follow_ups.status = 'completed')", 'count'],
+            'futoday'    => ['Due today', 'followups', "SUM(follow_ups.status <> 'completed' AND DATE(follow_ups.scheduled_at) = CURDATE())", 'count'],
+            'fupend'     => ['Pending', 'followups', "SUM(follow_ups.status <> 'completed' AND follow_ups.scheduled_at >= NOW())", 'count'],
             'cycles'     => ['Cycles', 'cycles', 'COUNT(*)', 'count'],
             'pkg'        => ['Package value', 'cycles', 'SUM(COALESCE(treatment_cycles.package_amount, 0))', 'money'],
             'paid'       => ['Collected', 'cycles', 'SUM(COALESCE(treatment_cycles.paid_amount, 0))', 'money'],
@@ -143,6 +155,10 @@ class CrmAnalytics
             'cpl'        => ['Cost per lead', null, ['ratio', 'spend', 'leads'], 'money'],
             'cpv'        => ['Cost per visit', null, ['ratio', 'spend', 'visited'], 'money'],
             'cpc'        => ['Cost per booking', null, ['ratio', 'spend', 'won'], 'money'],
+            'fuR'        => ['Follow-ups done', null, ['ratio', 'fudone', 'fus'], 'pct'],
+            'avgtalk'    => ['Avg talk time', null, ['ratio', 'talk', 'conn'], 'dur'],
+            'dpl'        => ['Dials per lead', null, ['ratio', 'calls', 'leads'], 'avg'],
+            'icR'        => ['Interested per connect', null, ['ratio', 'interested', 'conn'], 'pct'],
         ];
     }
 
@@ -168,7 +184,7 @@ class CrmAnalytics
             'journey'    => ['title' => 'Treatment journey', 'w' => 6, 'types' => ['funnel', 'col'], 'funnel' => ['visited', 'cinv', 'cplan', 'civf', 'cet', 'cpreg'], 'sub' => 'center'],
             'rates'      => ['title' => 'Key rates', 'w' => 4, 'types' => ['gauge'], 'gauge' => ['contactR', 'connR', 'bookR', 'showR', 'visitR', 'convR'], 'sub' => 'center'],
             'team'       => ['title' => 'Team performance', 'w' => 12, 'types' => ['group', 'bar'], 'dims' => ['agent', 'center'], 'series' => ['calls', 'conn', 'booked', 'visited', 'noshow'], 'ms' => ['visited', 'calls', 'conn', 'booked', 'noshow', 'visitR', 'connR', 'qs'], 'sub' => 'center'],
-            'channel'    => ['title' => 'Where leads come from', 'w' => 4, 'types' => ['donut', 'bar', 'col'], 'ms' => ['leads', 'booked', 'visited', 'won', 'visitR', 'cpl'], 'dims' => ['channel', 'source', 'campaign'], 'sub' => 'center'],
+            'channel'    => ['title' => 'Lead sources', 'w' => 4, 'types' => ['donut', 'bar', 'col'], 'ms' => ['leads', 'booked', 'visited', 'won', 'visitR', 'cpl'], 'dims' => ['source', 'channel', 'campaign'], 'extra' => ['contactR', 'interested', 'dpl'], 'sub' => 'center'],
             'stage'      => ['title' => 'Pipeline stage', 'w' => 4, 'types' => ['bar', 'donut', 'col'], 'ms' => ['leads'], 'dims' => ['stage', 'status', 'score'], 'sub' => 'agent'],
             'heat'       => ['title' => 'When leads arrive', 'w' => 4, 'types' => ['heat', 'col'], 'ms' => ['leads', 'booked', 'visited', 'visitR'], 'dims' => ['wd'], 'heat' => true, 'sub' => 'channel'],
             'center'     => ['title' => 'Centre comparison', 'w' => 6, 'types' => ['group', 'stack', 'bar'], 'dims' => ['center', 'agent', 'channel'], 'series' => ['leads', 'booked', 'visited', 'won'], 'ms' => ['visited', 'leads', 'booked', 'won', 'visitR'], 'by' => 'status', 'sub' => 'channel'],
@@ -180,7 +196,11 @@ class CrmAnalytics
             'score'      => ['title' => 'Lead score', 'w' => 6, 'types' => ['stack', 'bar', 'donut'], 'dims' => ['center', 'agent', 'score'], 'ms' => ['leads', 'visitR'], 'by' => 'score', 'sub' => 'channel'],
             'callteam'   => ['title' => 'Dials and connects by agent', 'w' => 6, 'types' => ['group', 'bar'], 'dims' => ['agent', 'center'], 'series' => ['calls', 'conn', 'missed'], 'ms' => ['calls', 'conn', 'connR'], 'sub' => 'center'],
             'callheat'   => ['title' => 'Best time to call', 'w' => 6, 'types' => ['heat', 'col'], 'ms' => ['connR', 'calls', 'conn'], 'dims' => ['wd'], 'heat' => true, 'sub' => 'agent'],
-            'agenthour'  => ['title' => 'Calling by agent and hour', 'w' => 12, 'types' => ['heat', 'col'], 'ms' => ['calls', 'conn', 'connR'], 'dims' => ['agent', 'wd'], 'heat' => true, 'sub' => 'center'],
+            'agenthour'  => ['title' => 'Hourly calling', 'w' => 12, 'types' => ['heat', 'col'], 'ms' => ['calls', 'conn', 'talk', 'connR'], 'dims' => ['agent', 'wd'], 'heat' => true, 'seg' => true, 'sub' => 'center'],
+            'callquality' => ['title' => 'Call outcomes & lead quality', 'w' => 4, 'types' => ['pair'], 'pair' => [['fixed' => ['ansok', 'npu', 'ncon', 'wrong'], 'center' => ['connR', 'Answered']], ['dim' => 'score', 'ms' => 'interested', 'center' => ['interested', 'Interested']]], 'sub' => 'agent', 'note' => 'Outbound calls made in the period; interested leads by score'],
+            'futalk'     => ['title' => 'Follow-ups & talk time', 'w' => 4, 'types' => ['futalk'], 'sub' => 'agent', 'note' => 'Follow-ups due in the period; talk time on connected calls'],
+            'scorecard'  => ['title' => 'Telecaller scorecard', 'w' => 8, 'types' => ['table'], 'dims' => ['agent'], 'series' => ['calls', 'conn', 'leads', 'interested', 'icR', 'visited'], 'sub' => 'center'],
+            'hourdisp'   => ['title' => 'Hourly dispositions', 'w' => 8, 'types' => ['hstack'], 'sub' => 'agent', 'note' => 'Outcome recorded on calls made in the period, by hour of the call'],
             'fu'         => ['title' => 'Follow-ups', 'w' => 4, 'types' => ['donut', 'bar'], 'ms' => ['fus'], 'dims' => ['fu'], 'sub' => 'agent', 'note' => 'Follow-ups due in the period'],
             'appt'       => ['title' => 'Appointment status', 'w' => 4, 'types' => ['donut', 'bar', 'col'], 'ms' => ['appts'], 'dims' => ['appt'], 'sub' => 'center', 'note' => 'Appointments scheduled in the period'],
             'apptwd'     => ['title' => 'Visits by weekday', 'w' => 4, 'types' => ['col', 'bar'], 'ms' => ['avisited', 'appts', 'anoshow', 'ashowR'], 'dims' => ['wd'], 'sub' => 'center'],
@@ -202,11 +222,11 @@ class CrmAnalytics
     public static function tabs(): array
     {
         return [
-            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'channel', 'stage', 'untouched', 'center', 'agents', 'heat', 'lost', 'outcome', 'ttv', 'wa', 'resp']],
+            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'callquality', 'futalk', 'channel', 'scorecard', 'stage', 'agenthour', 'hourdisp', 'center:4', 'untouched', 'lost', 'heat', 'wa', 'ttv', 'resp']],
             'l' => ['label' => 'Leads',        'cards' => ['trend', 'channel', 'stage', 'heat', 'lost', 'quality', 'score', 'profile', 'untouched:6']],
-            'c' => ['label' => 'Calls',        'cards' => ['calltrend', 'rates', 'agenthour', 'outcome', 'resp', 'talk', 'callteam', 'callheat', 'cq', 'wa:6', 'fu:6', 'untouched:6']],
+            'c' => ['label' => 'Calls',        'cards' => ['calltrend', 'callquality', 'agenthour', 'hourdisp', 'futalk', 'scorecard', 'rates', 'outcome', 'talk', 'callteam', 'callheat', 'cq', 'resp', 'wa:6', 'fu:6', 'untouched:6']],
             'a' => ['label' => 'Appointments', 'cards' => ['appttrend', 'funnel', 'appt', 'apptwd', 'ttv', 'doctor:6', 'center', 'agents', 'fu:6']],
-            't' => ['label' => 'Team',         'cards' => ['team', 'agenthour', 'agents', 'callteam', 'rates', 'resp', 'cq:4', 'fu:6', 'untouched:6']],
+            't' => ['label' => 'Team',         'cards' => ['scorecard', 'futalk', 'team', 'agenthour', 'hourdisp', 'agents:4', 'callteam', 'rates', 'resp', 'cq:4', 'fu:6', 'untouched:6']],
             'm' => ['label' => 'Marketing',    'cards' => ['spendtrend', 'funnel', 'camp', 'cost', 'quality', 'channel', 'revenue:8'], 'can' => 'reports.view'],
             'k' => ['label' => 'Clinical',     'cards' => ['journey', 'revenue', 'cyc', 'doctor', 'ttv', 'profile', 'stage:6'], 'can' => 'reports.view'],
         ];
@@ -370,6 +390,18 @@ class CrmAnalytics
                 }
                 return ['kind' => 'gauge', 'items' => $items];
             }
+            if (! empty($def['pair'])) {
+                return $this->pair($user, $filters, $def['pair'], $from, $to);
+            }
+            if ($type === 'futalk') {
+                return $this->followTalk($user, $filters, $from, $to);
+            }
+            if ($type === 'hstack') {
+                return $this->hourStack($user, $filters, 'outcome', $from, $to);
+            }
+            if ($type === 'table') {
+                return $this->grouped($user, $filters, $dim, $def['series'], $from, $to);
+            }
             if ($type === 'heat') {
                 return $this->heat($user, $filters, $dim, $ms, $from, $to);
             }
@@ -383,7 +415,7 @@ class CrmAnalytics
                 return $this->grouped($user, $filters, $dim, $def['scatter'], $from, $to);
             }
 
-            return $this->grouped($user, $filters, $dim, [$ms], $from, $to);
+            return $this->grouped($user, $filters, $dim, array_values(array_unique(array_merge([$ms], $def['extra'] ?? []))), $from, $to);
         });
     }
 
@@ -561,7 +593,116 @@ class CrmAnalytics
             $out[] = ['key' => (string) $k, 'label' => $info['label'], 'hours' => $hours];
         }
 
-        return ['kind' => 'heat', 'dim' => $dim, 'ms' => $ms, 'rows' => $out, 'hourOf' => $base === 'calls' ? 'the call' : ($base === 'appointments' ? 'the appointment' : 'lead creation')];
+        $team = null;
+        $rate = null;
+        if ($dim !== 'wd') {
+            $hk = $base === 'calls' ? array_values(array_unique([$ms, 'connR'])) : [$ms];
+            $hourly = $this->hourly($user, $filters, $hk, $from, $to);
+            $team = $hourly[$ms];
+            $rate = $base === 'calls' ? $hourly['connR'] : null;
+        }
+
+        return ['kind' => 'heat', 'dim' => $dim, 'ms' => $ms, 'rows' => $out, 'team' => $team, 'rate' => $rate, 'hourOf' => $base === 'calls' ? 'the call' : ($base === 'appointments' ? 'the appointment' : 'lead creation')];
+    }
+
+    /** Measures per hour of day over the whole base. @return array<string,array<int,float|int|null>> key => [24 values] */
+    private function hourly(User $user, array $filters, array $keys, Carbon $from, Carbon $to): array
+    {
+        $cells = [];
+        foreach ($this->byBase($keys) as $b => $mkeys) {
+            if ($b === 'spend') {
+                continue;
+            }
+            $rows = $this->base($b, $user, $filters, $from, $to, $mkeys)->selectRaw($this->hourExpr($b) . ' AS h, ' . $this->selects($mkeys))->groupBy('h')->get();
+            foreach ($rows as $r) {
+                foreach ($mkeys as $m) {
+                    $cells[(int) $r->h][$m] = ($cells[(int) $r->h][$m] ?? 0) + (float) $r->{'m_' . $m};
+                }
+            }
+        }
+        $zero = array_fill_keys($this->components($keys), 0);
+        $out = array_fill_keys($keys, []);
+        for ($h = 0; $h < 24; $h++) {
+            $v = $this->resolve($keys, ($cells[$h] ?? []) + $zero);
+            foreach ($keys as $k) {
+                $out[$k][] = $v[$k];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Two donuts side by side: a fixed set of measures, or one measure cut by a dimension, each with a headline figure. */
+    private function pair(User $user, array $filters, array $parts, Carbon $from, Carbon $to): array
+    {
+        $out = [];
+        foreach ($parts as $p) {
+            [$ck, $cl] = $p['center'];
+            if (isset($p['fixed'])) {
+                $t = $this->totals($user, $filters, array_values(array_unique(array_merge($p['fixed'], [$ck]))), $from, $to);
+                $rows = [];
+                foreach ($p['fixed'] as $k) {
+                    $rows[] = ['key' => $k, 'label' => self::measures()[$k][0], 'value' => $t[$k] ?? 0, 'color' => null];
+                }
+                $center = $t[$ck];
+                $filterKey = null;
+            } else {
+                $g = $this->grouped($user, $filters, $p['dim'], [$p['ms']], $from, $to);
+                $rows = array_map(fn ($r) => ['key' => $r['key'], 'label' => $r['label'], 'value' => $r['values'][$p['ms']], 'color' => $r['color']], $g['rows']);
+                $center = $this->totals($user, $filters, [$ck], $from, $to)[$ck];
+                $filterKey = $g['filterKey'];
+            }
+            $out[] = ['label' => $cl, 'rows' => $rows, 'center' => ['value' => $center, 'fmt' => self::measures()[$ck][3], 'label' => $cl], 'filterKey' => $filterKey];
+        }
+
+        return ['kind' => 'pair', 'parts' => $out];
+    }
+
+    /** Follow-up completion and the hourly talk-time profile. */
+    private function followTalk(User $user, array $filters, Carbon $from, Carbon $to): array
+    {
+        return [
+            'kind'  => 'futalk',
+            'stats' => $this->totals($user, $filters, ['fuR', 'fudone', 'futoday', 'fupend', 'fuoverdue', 'conn', 'talk', 'avgtalk'], $from, $to),
+            'hours' => $this->hourly($user, $filters, ['conn', 'talk', 'avgtalk'], $from, $to),
+        ];
+    }
+
+    /** Calls per hour of day, stacked by disposition (the eight commonest, the rest as Other). */
+    private function hourStack(User $user, array $filters, string $by, Carbon $from, Carbon $to): array
+    {
+        $rows = $this->base('calls', $user, $filters, $from, $to)
+            ->selectRaw($this->hourExpr('calls') . ' AS h, ' . $this->dimExpr($by, 'calls') . ' AS b, COUNT(*) AS c')
+            ->groupBy('h', 'b')->get();
+        $cells = [];
+        $tot = [];
+        foreach ($rows as $r) {
+            $b = $this->foldKey($by, $r->b);
+            $cells[$b][(int) $r->h] = ($cells[$b][(int) $r->h] ?? 0) + (int) $r->c;
+            $tot[$b] = ($tot[$b] ?? 0) + (int) $r->c;
+        }
+        arsort($tot);
+        $labels = $this->labels($by, array_keys($tot), $user);
+        $series = [];
+        $other = array_fill(0, 24, 0);
+        foreach (array_keys($tot) as $k) {
+            $data = [];
+            for ($h = 0; $h < 24; $h++) {
+                $data[] = $cells[$k][$h] ?? 0;
+            }
+            if (count($series) < 8) {
+                $series[] = ['key' => (string) $k, 'label' => $labels[$k]['label'], 'color' => $labels[$k]['color'], 'total' => $tot[$k], 'data' => $data];
+            } else {
+                foreach ($data as $h => $v) {
+                    $other[$h] += $v;
+                }
+            }
+        }
+        if (array_sum($other)) {
+            $series[] = ['key' => '__other', 'label' => 'Other', 'color' => null, 'total' => array_sum($other), 'data' => $other];
+        }
+
+        return ['kind' => 'hstack', 'by' => $by, 'series' => $series];
     }
 
     /** Series over time, bucketed by day, week or month, with the previous period alongside. */
@@ -720,15 +861,19 @@ class CrmAnalytics
                 abort(500, "Unknown base $base.");
         }
 
-        return $this->applyFilters($q, $filters);
+        return $this->applyFilters($q, $filters, $base);
     }
 
-    private function applyFilters(Builder $q, array $filters): Builder
+    private function applyFilters(Builder $q, array $filters, string $base = 'leads'): Builder
     {
         foreach (self::FILTERS as $key => $column) {
             $values = $filters[$key] ?? [];
             if ($values === []) {
                 continue;
+            }
+            // On calls, "agent" is the person who made the call, not the lead's owner.
+            if ($key === 'assigned_to' && $base === 'calls') {
+                $column = 'call_logs.user_id';
             }
             if ($key === 'channel') {
                 $aliases = $this->channelAliases($values);
@@ -1076,6 +1221,23 @@ class CrmAnalytics
     private function days(Carbon $from, Carbon $to): int
     {
         return (int) round($from->diffInSeconds($to) / 86400);
+    }
+
+    /** Ids of dispositions whose name contains any of the words, as a SQL list ("0" when none). */
+    private static function dispList(array $words): string
+    {
+        static $cache = [];
+        $k = implode('|', $words);
+        if (! isset($cache[$k])) {
+            $q = DB::table('dispositions');
+            foreach ($words as $w) {
+                $q->orWhere('name', 'like', "%$w%");
+            }
+            $ids = $q->pluck('id')->all();
+            $cache[$k] = $ids === [] ? '0' : implode(',', array_map('intval', $ids));
+        }
+
+        return $cache[$k];
     }
 
     /**
