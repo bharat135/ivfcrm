@@ -40,6 +40,40 @@ class AppointmentController extends Controller
         return view('appointments.index', compact('centers', 'doctors', 'reopenRequests'));
     }
 
+    /**
+     * People an appointment can be booked for, by name or mobile. Anyone who
+     * can book sees every enquiry here, not only their own: a patient may be
+     * booked in by reception or another agent, not just the lead's owner.
+     */
+    public function people(Request $request)
+    {
+        abort_unless(Auth::user()->can('appointments.create'), 403);
+
+        $q      = trim((string) $request->input('q', ''));
+        $digits = preg_replace('/\D+/', '', $q);
+
+        $leads = Lead::query()
+            ->whereNull('merged_into_id')
+            ->when($q !== '', function ($w) use ($q, $digits) {
+                $w->where(function ($x) use ($q, $digits) {
+                    $x->where('leads.name', 'like', "%$q%");
+                    if (strlen($digits) >= 3) {
+                        $x->orWhere('leads.mobile', 'like', "%$digits%")->orWhere('leads.alt_mobile', 'like', "%$digits%");
+                    }
+                });
+            })
+            ->with('assignedTo:id,name')
+            ->orderByDesc('last_activity_at')
+            ->limit(15)
+            ->get(['id', 'name', 'mobile', 'patient_id', 'assigned_to']);
+
+        return response()->json(['results' => $leads->map(fn ($l) => [
+            'id'         => $l->id,
+            'text'       => ($l->name ?: 'Unnamed') . ' (' . (\App\Support\PhoneNumber::display($l->mobile) ?: '—') . ')' . ($l->assignedTo ? ' · ' . $l->assignedTo->name : ''),
+            'patient_id' => $l->patient_id,
+        ])->values()]);
+    }
+
     public function store(Request $request)
     {
         abort_unless(Auth::user()->can('appointments.create'), 403);

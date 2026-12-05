@@ -94,6 +94,7 @@ Route::middleware(['auth', 'single.device'])->group(function () {
     Route::prefix('appointments')->name('appointments.')->group(function () {
         Route::get('/', [AppointmentController::class, 'index'])->name('index');
         Route::post('/', [AppointmentController::class, 'store'])->name('store');
+        Route::get('/people', [AppointmentController::class, 'people'])->name('people');
         Route::put('/{appointment}', [AppointmentController::class, 'update'])->name('update');
         Route::post('/{appointment}/reopen', [AppointmentController::class, 'reopen'])->name('reopen');
         Route::post('/{appointment}/reopen/decline', [AppointmentController::class, 'declineReopen'])->name('reopen.decline');

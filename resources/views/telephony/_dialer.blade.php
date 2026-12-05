@@ -21,11 +21,12 @@
         ->whereNull('parent_id')
         ->where('is_active', true)
         ->orderBy('sort_order')
-        ->get(['id', 'name', 'slug', 'moves_to_stage_id'])
+        ->get(['id', 'name', 'slug', 'moves_to_stage_id', 'is_lost'])
         ->map(fn ($d) => [
             'id'       => $d->id,
             'name'     => $d->name,
             'visit'    => $d->isVisitOutcome(),
+            'stop'     => (bool) $d->is_lost,
             'children' => $d->children->map(fn ($c) => ['id' => $c->id, 'name' => $c->name])->values(),
         ])
         ->values();
@@ -484,10 +485,10 @@
 
         $('#subDispWrap').toggleClass('d-none', children.length === 0);
 
-        // Visit outcomes have no next calling time: hide and clear it.
-        const visited = !!parent?.visit;
-        $('#dispFollowUpWrap').toggleClass('d-none', visited);
-        if (visited) { $('#dispFollowUpAt').val(''); $('#dispImportant').prop('checked', false); }
+        // Visit outcomes and stop-call outcomes have no next calling time: hide and clear it.
+        const noFollowUp = !!parent?.visit || !!parent?.stop;
+        $('#dispFollowUpWrap').toggleClass('d-none', noFollowUp);
+        if (noFollowUp) { $('#dispFollowUpAt').val(''); $('#dispImportant').prop('checked', false); }
         $('#subDispSelect').html(
             '<option value="">—</option>' +
             children.map(c => `<option value="${c.id}">${$('<div>').text(c.name).html()}</option>`).join('')

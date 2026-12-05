@@ -560,9 +560,9 @@
     function renderPair(id, c, def, r, body) {
         const fc = FIXED_COLORS();
         const parts = r.parts.map(p => ({ ...p, rows: p.rows.filter(x => +x.value), tot: sum(p.rows.map(x => x.value)) }));
-        const sub = 'Call outcomes and interested leads by score';
+        const sub = def.note || 'Call outcomes';
         if (!parts.some(p => p.tot)) return { sub, empty: true };
-        body.innerHTML = '<div class="dpair">' + parts.map((p, i) => '<div class="pp"><div class="ring" data-i="' + i + '"></div><div class="pl">'
+        body.innerHTML = '<div class="dpair' + (parts.length === 1 ? ' one' : '') + '">' + parts.map((p, i) => '<div class="pp"><div class="ring" data-i="' + i + '"></div><div class="pl">'
             + p.rows.map((x, j) => { const col = x.color || fc[x.key] || P().s[j % 8]; const canF = p.filterKey && x.key !== '';
                 return '<button type="button" class="slice' + (canF ? ' hv' : ' nf') + ((S.f[p.filterKey] || []).includes(String(x.key)) ? ' on' : '') + '" data-act="prow" data-id="' + id + '" data-fk="' + esc(p.filterKey || '') + '" data-k="' + esc(x.key) + '"><span class="sw" style="background:' + col + '"></span><span class="lb">' + esc(x.label) + '</span><strong>' + num(x.value) + '</strong></button>'; }).join('')
             + '</div></div>').join('') + '</div>';
@@ -648,6 +648,7 @@
 
     // Scorecard table -------------------------------------------------------------
     function renderTable(id, c, def, r, body) {
+        if (def.table !== 'scorecard') return renderPlainTable(id, c, def, r, body);
         const rows = r.rows.slice().sort((a, b) => (+b.values.icR || 0) - (+a.values.icR || 0) || (+b.values.calls || 0) - (+a.values.calls || 0));
         const mxCalls = Math.max(1, ...rows.map(x => +x.values.calls || 0)), canF = !!r.filterKey;
         const pal = P(), tc = pal.s[2], nc = pal.s[4], gc = pal.s[5];
@@ -659,6 +660,19 @@
                     + '<td class="n">' + num(v.leads) + '</td><td class="n">' + num(v.interested) + '</td><td><span class="bar1"><i style="width:' + Math.min(100, ic) + '%;background:' + gc + '"></i></span><b>' + Math.round(ic) + '%</b></td><td class="n">' + num(v.visited) + '</td></tr>'; }).join('')
             + '</tbody></table></div>' + pgd.html;
         return { sub: 'Ranked by interested leads per connected call' + (canF ? '. Click a name to filter the dashboard' : ''), legend: legendItem('Connected', '', tc) + legendItem('Not answered', '', nc) + legendItem('SV = site visits', '', 'transparent') };
+    }
+
+    /* A plain measures-by-dimension table: one row per group, one column per series, totals underneath. */
+    function renderPlainTable(id, c, def, r, body) {
+        const keys = def.series, dl = DIMS[r.dim] || r.dim, canF = !!r.filterKey, rows = r.rows;
+        const pgd = paged(id, rows);
+        const totals = keys.map(k => fmtOf(k) === 'count' ? sum(rows.map(x => +x.values[k] || 0)) : null);
+        body.innerHTML = '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>' + esc(dl) + '</th>' + keys.map(k => '<th class="n">' + esc(label(k)) + '</th>').join('') + '</tr></thead><tbody>'
+            + pgd.rows.map(x => '<tr' + (canF && (S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td>' + (x.color ? '<span class="sw" style="background:' + x.color + '"></span>' : '') + '<button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td>'
+                + keys.map(k => '<td class="n">' + fmt(x.values[k], k) + '</td>').join('') + '</tr>').join('')
+            + (rows.length > 1 ? '<tr class="tot"><td>All</td>' + totals.map((t, i) => '<td class="n">' + (t === null ? '—' : fmt(t, keys[i])) + '</td>').join('') + '</tr>' : '')
+            + '</tbody></table></div>' + pgd.html;
+        return { sub: keys.map(label).join(', ') + ' by ' + dl.toLowerCase() + (canF ? '. Click a row to filter the dashboard' : '') };
     }
 
     // Stacked bars ----------------------------------------------------------

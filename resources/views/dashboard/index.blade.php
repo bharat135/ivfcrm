@@ -177,6 +177,9 @@
 .dheatg .hs i{width:14px;height:12px;border-radius:3px;display:block}
 .dheatg .hs span:first-child{margin-right:3px}.dheatg .hs span:last-child{margin-left:3px}
 .dpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-height:220px}
+.dpair.one{grid-template-columns:minmax(0,1fr);justify-items:center}
+.dpair.one .pp{flex-direction:row;align-items:center;gap:18px;width:100%;max-width:360px}
+.dpair.one .pl{flex:1}
 .dpair .pp{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
 .dpair .ring{width:150px;height:150px}
 .dpair .pl{display:flex;flex-direction:column;gap:1px;width:100%}
@@ -203,6 +206,8 @@
 .dtable .n{text-align:right;font-variant-numeric:tabular-nums}
 .dtable .rk{color:var(--t2);width:28px}
 .dtable tr.on td{background:var(--acb)}
+.dtable tr.tot td{font-weight:600;border-top:1px solid var(--bd);color:var(--t2)}
+.dtable td .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .dtable .nm{font-weight:600;text-align:left;border-radius:4px;padding:1px 4px;margin:-1px -4px}
 .dtable .nm:not(.nf):hover{background:var(--mu)}
 .dtable .nm.nf{cursor:default}

@@ -91,7 +91,11 @@ class LeadService
             if ($disposition->is_won) {
                 $updates['status'] = 'won';
             } elseif ($disposition->is_lost) {
-                $updates['status'] = 'lost';
+                // Stop calling: no next follow-up, and any pending one is dropped.
+                $updates['status']            = 'lost';
+                $updates['next_follow_up_at'] = null;
+                $nextFollowUpAt               = null;
+                \App\Models\FollowUp::where('lead_id', $lead->id)->where('status', 'pending')->update(['status' => 'cancelled']);
             } else {
                 $updates['status'] = 'working';
             }

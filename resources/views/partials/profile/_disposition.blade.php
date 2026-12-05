@@ -4,7 +4,8 @@
     This is the single action a telecaller opens a record to perform, so it sits
     at the top of the overview rather than behind a tab. Nothing is pre-selected:
     every save is a fresh outcome. A follow-up time is required for every
-    disposition except the ones that stop calling (the lost ones).
+    disposition except the ones that stop calling (the lost ones), which take
+    no follow-up at all, and the visit outcomes.
     Expects $lead and $dispositions.
 --}}
 @can('leads.edit')
@@ -95,8 +96,8 @@ function refreshDisposition() {
     // patient has already come in: the field is hidden and cleared.
     const stopsCalling = String(option.data('stop-call')) === '1';
     const visited      = String(option.data('visit')) === '1';
-    $('#followUpWrap').toggleClass('d-none', visited);
-    if (visited) { followUpPicker.clear(); $('#importantFollowUp').prop('checked', false); }
+    $('#followUpWrap').toggleClass('d-none', visited || stopsCalling);
+    if (visited || stopsCalling) { followUpPicker.clear(); $('#importantFollowUp').prop('checked', false); }
     $('#followUpRequired').toggleClass('d-none', stopsCalling || visited);
     $('#nextFollowUp').prop('required', !stopsCalling && !visited);
 

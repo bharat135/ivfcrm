@@ -107,9 +107,10 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Patient (if existing)</label>
-                        <select class="form-select select2-patient" id="bookPatient">
+                        <select class="form-select" id="bookPatient" style="width:100%">
                             <option value="">New / Walk-In</option>
                         </select>
+                        <div class="form-text">Search any enquiry by name or mobile; it need not be assigned to you.</div>
                     </div>
                     <div class="col-12">
                         <label class="form-label small fw-semibold">Notes</label>
@@ -142,6 +143,22 @@ function filterDoctorsByCenter() {
 $('#bookCenter').on('change', filterDoctorsByCenter);
 $('#bookModal').on('show.bs.modal', filterDoctorsByCenter);
 filterDoctorsByCenter();
+
+// Any enquiry can be booked in, not only the ones assigned to the person booking.
+$('#bookPatient').select2({
+    dropdownParent: $('#bookModal'),
+    placeholder: 'New / Walk-In',
+    allowClear: true,
+    minimumInputLength: 0,
+    ajax: {
+        url: '{{ route("appointments.people") }}',
+        dataType: 'json',
+        delay: 250,
+        data: params => ({ q: params.term || '' }),
+        processResults: data => data,
+        cache: true,
+    },
+});
 
 // The banner narrows the list to the appointments waiting for a reopen approval.
 let reopenOnly = new URLSearchParams(window.location.search).get('reopen') === '1';
@@ -188,15 +205,17 @@ $('#saveAppointment').on('click', function() {
         scheduled_at:     $('#bookScheduledAt').val(),
         duration_minutes: $('#bookDuration').val(),
         type:             $('#bookType').val(),
-        patient_id:       $('#bookPatient').val() || null,
+        lead_id:          $('#bookPatient').val() || null,
+        patient_id:       ($('#bookPatient').select2('data')[0] || {}).patient_id || null,
         notes:            $('#bookNotes').val(),
     }).done(r => {
         if (r.success) {
             toastr.success('Appointment booked successfully.');
             bootstrap.Modal.getInstance($('#bookModal')[0]).hide();
+            $('#bookPatient').val(null).trigger('change');
             table.ajax.reload();
         }
-    });
+    }).fail(x => toastr.error((x.responseJSON && x.responseJSON.message) || 'Could not book the appointment.'));
 });
 </script>
 @endpush

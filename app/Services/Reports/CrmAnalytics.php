@@ -83,7 +83,12 @@ class CrmAnalytics
         'appt' => ['booked' => 'Booked', 'confirmed' => 'Confirmed', 'visited' => 'Visited', 'no_show' => 'No show', 'cancelled' => 'Cancelled'],
         'status' => self::STATUSES,
         'score'  => self::SCORES,
+        'origin' => ['incoming' => 'Incoming (added by the team)', 'digital' => 'Digital', 'import' => 'Bulk upload'],
     ];
+
+    /** Channels that count as digital for the lead-origin split; every other channel is an enquiry the team keyed in, except a bulk upload. */
+    private const DIGITAL_CHANNELS = ['meta_ads', 'meta', 'facebook', 'fb', 'google_ads', 'google', 'adwords', 'whatsapp', 'instagram', 'messenger', 'landing_page', 'website', 'organic', 'api'];
+    private const IMPORT_CHANNELS  = ['import', 'csv'];
 
     // -----------------------------------------------------------------
     // Registry: measures, dimensions, cards
@@ -112,6 +117,7 @@ class CrmAnalytics
             'won'        => ['Booked', 'leads', "SUM(leads.status = 'won' OR EXISTS (SELECT 1 FROM patients p WHERE p.id = leads.patient_id AND p.deleted_at IS NULL AND (p.journey_stage IN ('treatment', 'closed') OR EXISTS (SELECT 1 FROM treatment_cycles t WHERE t.patient_id = p.id))))", 'count'],
             'dead'       => ['Lost / junk', 'leads', "SUM(leads.status IN ('lost', 'junk'))", 'count'],
             'active'     => ['Active leads', 'leads', "SUM(leads.status NOT IN ('won', 'lost', 'junk'))", 'count'],
+            'stopped'    => ['Stop calls', 'leads', 'SUM(leads.disposition_id IN (' . self::dispList(['stop']) . '))', 'count'],
             'cinv'       => ['Investigation', 'leads', 'SUM(leads.stage_id IN (' . self::stageList('investigation') . '))', 'count'],
             'cplan'      => ['Treatment plan', 'leads', 'SUM(leads.stage_id IN (' . self::stageList('treatment-planning') . '))', 'count'],
             'civf'       => ['IVF started', 'leads', 'SUM(leads.stage_id IN (' . self::stageList('ivf-started') . '))', 'count'],
@@ -168,9 +174,9 @@ class CrmAnalytics
         'stage' => 'Stage', 'status' => 'Status', 'score' => 'Score', 'lost' => 'Lost reason', 'outcome' => 'Outcome',
         'appt' => 'Appointment status', 'fu' => 'Follow-up', 'resp' => 'First response', 'wd' => 'Weekday', 'city' => 'City',
         'ageband' => 'Age band', 'trying' => 'Trying since', 'vdays' => 'Lead to visit', 'talk' => 'Talk time',
-        'doctor' => 'Doctor', 'wa' => 'WhatsApp', 'cyc' => 'Cycle type', 'lage' => 'Lead age',
+        'doctor' => 'Doctor', 'wa' => 'WhatsApp', 'cyc' => 'Cycle type', 'lage' => 'Lead age', 'origin' => 'Lead origin',
     ];
-    private const ORDERED = ['stage', 'status', 'score', 'resp', 'wd', 'ageband', 'trying', 'vdays', 'lage', 'wa', 'talk', 'fu', 'appt'];
+    private const ORDERED = ['stage', 'status', 'score', 'resp', 'wd', 'ageband', 'trying', 'vdays', 'lage', 'wa', 'talk', 'fu', 'appt', 'origin'];
 
     /** The cards, as the page shows them. */
     public static function cards(): array
@@ -197,9 +203,11 @@ class CrmAnalytics
             'callteam'   => ['title' => 'Dials and connects by agent', 'w' => 6, 'types' => ['group', 'bar'], 'dims' => ['agent', 'center'], 'series' => ['calls', 'conn', 'missed'], 'ms' => ['calls', 'conn', 'connR'], 'sub' => 'center'],
             'callheat'   => ['title' => 'Best time to call', 'w' => 6, 'types' => ['heat', 'col'], 'ms' => ['connR', 'calls', 'conn'], 'dims' => ['wd'], 'heat' => true, 'sub' => 'agent'],
             'agenthour'  => ['title' => 'Hourly calling', 'w' => 12, 'types' => ['heat', 'col'], 'ms' => ['calls', 'conn', 'talk', 'connR'], 'dims' => ['agent', 'wd'], 'heat' => true, 'seg' => true, 'sub' => 'center'],
-            'callquality' => ['title' => 'Call outcomes & lead quality', 'w' => 4, 'types' => ['pair'], 'pair' => [['fixed' => ['ansok', 'npu', 'ncon', 'wrong'], 'center' => ['connR', 'Answered']], ['dim' => 'score', 'ms' => 'interested', 'center' => ['interested', 'Interested']]], 'sub' => 'agent', 'note' => 'Outbound calls made in the period; interested leads by score'],
+            'callquality' => ['title' => 'Call outcomes', 'w' => 4, 'types' => ['pair'], 'pair' => [['fixed' => ['ansok', 'npu', 'ncon', 'wrong'], 'center' => ['connR', 'Answered']]], 'sub' => 'agent', 'note' => 'Outbound calls made in the period'],
+            'fuagent'    => ['title' => 'Overdue follow-ups by agent', 'w' => 4, 'types' => ['bar', 'col'], 'ms' => ['fuoverdue', 'futoday', 'fupend', 'fudone', 'fus'], 'dims' => ['agent', 'center'], 'sub' => 'center', 'note' => 'Follow-ups due in the period, by the agent who owes them'],
+            'origin'     => ['title' => 'Incoming vs digital leads', 'w' => 8, 'types' => ['table', 'group'], 'dims' => ['origin', 'channel', 'source', 'agent'], 'series' => ['leads', 'booked', 'visited', 'won', 'stopped'], 'sub' => 'center', 'note' => 'Incoming = enquiries the team keyed in by hand (manual, walk-in, referral); digital = ads, website, WhatsApp and social; bulk upload = imported'],
             'futalk'     => ['title' => 'Follow-ups & talk time', 'w' => 4, 'types' => ['futalk'], 'sub' => 'agent', 'note' => 'Follow-ups due in the period; talk time on connected calls'],
-            'scorecard'  => ['title' => 'Telecaller scorecard', 'w' => 8, 'types' => ['table'], 'dims' => ['agent'], 'series' => ['calls', 'conn', 'leads', 'interested', 'icR', 'visited'], 'sub' => 'center'],
+            'scorecard'  => ['title' => 'Telecaller scorecard', 'w' => 8, 'types' => ['table'], 'table' => 'scorecard', 'dims' => ['agent'], 'series' => ['calls', 'conn', 'leads', 'interested', 'icR', 'visited'], 'sub' => 'center'],
             'hourdisp'   => ['title' => 'Hourly dispositions', 'w' => 8, 'types' => ['hstack'], 'sub' => 'agent', 'note' => 'Outcome recorded on calls made in the period, by hour of the call'],
             'fu'         => ['title' => 'Follow-ups', 'w' => 4, 'types' => ['donut', 'bar'], 'ms' => ['fus'], 'dims' => ['fu'], 'sub' => 'agent', 'note' => 'Follow-ups due in the period'],
             'appt'       => ['title' => 'Appointment status', 'w' => 4, 'types' => ['donut', 'bar', 'col'], 'ms' => ['appts'], 'dims' => ['appt'], 'sub' => 'center', 'note' => 'Appointments scheduled in the period'],
@@ -222,11 +230,11 @@ class CrmAnalytics
     public static function tabs(): array
     {
         return [
-            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'callquality', 'futalk', 'channel', 'scorecard:6', 'agenthour:6', 'hourdisp:4', 'stage', 'center:4', 'untouched', 'lost', 'heat', 'wa', 'ttv', 'resp']],
-            'l' => ['label' => 'Leads',        'cards' => ['trend', 'channel', 'stage', 'heat', 'lost', 'quality', 'score', 'profile', 'untouched:6']],
-            'c' => ['label' => 'Calls',        'cards' => ['calltrend', 'callquality', 'agenthour', 'hourdisp', 'futalk', 'scorecard', 'rates', 'outcome', 'talk', 'callteam', 'callheat', 'cq', 'resp', 'wa:6', 'fu:6', 'untouched:6']],
+            'o' => ['label' => 'Overview',     'cards' => ['trend', 'funnel', 'callquality', 'futalk', 'fuagent', 'origin', 'channel', 'scorecard:6', 'agenthour:6', 'hourdisp:4', 'stage', 'center:4', 'untouched', 'lost', 'heat', 'wa', 'ttv', 'resp']],
+            'l' => ['label' => 'Leads',        'cards' => ['trend', 'channel', 'origin', 'stage', 'heat', 'lost', 'quality', 'score', 'profile', 'untouched:6']],
+            'c' => ['label' => 'Calls',        'cards' => ['calltrend', 'callquality', 'agenthour', 'hourdisp', 'futalk', 'fuagent', 'scorecard', 'rates', 'outcome', 'talk', 'callteam', 'callheat', 'cq', 'resp', 'wa:6', 'fu:6', 'untouched:6']],
             'a' => ['label' => 'Appointments', 'cards' => ['appttrend', 'funnel', 'appt', 'apptwd', 'ttv', 'doctor:6', 'center', 'agents', 'fu:6']],
-            't' => ['label' => 'Team',         'cards' => ['scorecard', 'futalk', 'team', 'agenthour', 'hourdisp', 'agents:4', 'callteam', 'rates', 'resp', 'cq:4', 'fu:6', 'untouched:6']],
+            't' => ['label' => 'Team',         'cards' => ['scorecard', 'fuagent', 'team', 'agenthour', 'hourdisp', 'futalk', 'agents:4', 'callteam', 'rates', 'resp', 'cq:4', 'fu:6', 'untouched:6']],
             'm' => ['label' => 'Marketing',    'cards' => ['spendtrend', 'funnel', 'camp', 'cost', 'quality', 'channel', 'revenue:8'], 'can' => 'reports.view'],
             'k' => ['label' => 'Clinical',     'cards' => ['journey', 'revenue', 'cyc', 'doctor', 'ttv', 'profile', 'stage:6'], 'can' => 'reports.view'],
         ];
@@ -332,11 +340,12 @@ class CrmAnalytics
                 ];
             }
 
-            $strip = $this->totals($user, $filters, ['active', 'calls', 'connR', 'fus', 'fuoverdue', 'appts', 'anoshow', 'spend', 'cpl', 'paid'], $from, $to);
+            $miniKeys = ['active', 'calls', 'conn', 'fus', 'fuoverdue'];
+            $strip = $this->totals($user, $filters, $miniKeys, $from, $to);
             $minis = [];
-            foreach (['active', 'calls', 'connR', 'fus', 'fuoverdue', 'appts', 'anoshow', 'spend', 'cpl', 'paid'] as $k) {
+            foreach ($miniKeys as $k) {
                 $m = self::measures()[$k];
-                $minis[] = ['key' => $k, 'label' => $k === 'appts' ? 'Appointments' : $m[0], 'value' => $strip[$k], 'fmt' => $m[3], 'bad' => in_array($k, ['fuoverdue', 'anoshow'])];
+                $minis[] = ['key' => $k, 'label' => $k === 'conn' ? 'Answered calls' : $m[0], 'value' => $strip[$k], 'fmt' => $m[3], 'bad' => $k === 'fuoverdue'];
             }
 
             return [
@@ -871,9 +880,13 @@ class CrmAnalytics
             if ($values === []) {
                 continue;
             }
-            // On calls, "agent" is the person who made the call, not the lead's owner.
+            // On calls, "agent" is the person who made the call; on follow-ups, the person who owes it; not the lead's owner.
             if ($key === 'assigned_to' && $base === 'calls') {
                 $column = 'call_logs.user_id';
+            }
+            if ($key === 'assigned_to' && $base === 'followups') {
+                $q->where(fn ($w) => $w->whereIn('follow_ups.delegated_to', $values)->orWhere(fn ($x) => $x->whereNull('follow_ups.delegated_to')->whereIn('follow_ups.user_id', $values)));
+                continue;
             }
             if ($key === 'channel') {
                 $aliases = $this->channelAliases($values);
@@ -933,7 +946,8 @@ class CrmAnalytics
 
         return match ($dim) {
             'center'   => match ($base) { 'appointments' => 'appointments.center_id', 'cycles' => 'treatment_cycles.center_id', 'spend' => null, default => 'leads.center_id' },
-            'agent'    => match ($base) { 'calls' => 'call_logs.user_id', 'appointments' => 'appointments.created_by', 'cycles', 'spend' => null, default => 'leads.assigned_to' },
+            'agent'    => match ($base) { 'calls' => 'call_logs.user_id', 'followups' => 'COALESCE(follow_ups.delegated_to, follow_ups.user_id)', 'appointments' => 'appointments.created_by', 'cycles', 'spend' => null, default => 'leads.assigned_to' },
+            'origin'   => $base === 'spend' ? null : "CASE WHEN LOWER(COALESCE(leads.channel, 'manual')) IN ('" . implode("','", self::DIGITAL_CHANNELS) . "') THEN 'digital' WHEN LOWER(COALESCE(leads.channel, 'manual')) IN ('" . implode("','", self::IMPORT_CHANNELS) . "') THEN 'import' ELSE 'incoming' END",
             'channel'  => $base === 'spend' ? 'channel_spend.channel' : "COALESCE(leads.channel, 'manual')",
             'source'   => $base === 'spend' ? null : 'leads.lead_source_id',
             'campaign' => $base === 'spend' ? 'channel_spend.campaign_id' : 'leads.campaign_id',
@@ -1123,7 +1137,7 @@ class CrmAnalytics
             'city'     => $byId('cities'),
             'doctor'   => $byId('doctors'),
             'wd'       => self::WEEKDAYS,
-            'wa', 'fu', 'appt' => self::FIXED_LISTS[$dim],
+            'wa', 'fu', 'appt', 'origin' => self::FIXED_LISTS[$dim],
             'cyc'      => [],
             default    => isset(self::BUCKETS[$dim]) ? collect(self::BUCKETS[$dim])->mapWithKeys(fn ($b, $i) => ["b$i" => $b[1]])->all() : [],
         };
