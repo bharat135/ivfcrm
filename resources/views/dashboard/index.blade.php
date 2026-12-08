@@ -228,6 +228,32 @@
 .pager .pg button{min-width:24px;height:24px;padding:0 6px;border:1px solid var(--bd);border-radius:5px;font-size:11.5px;color:var(--t2)}
 .pager .pg button[aria-pressed="true"]{background:var(--act);color:#fff;border-color:var(--act)}
 .pager .pg button:disabled{opacity:.4;cursor:default}
+/* Every number opens the list behind it. */
+.kpi{cursor:pointer}
+.kpi .val:hover,.dash-minis button.v:hover{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
+.dash-minis button.v{display:block}
+.dtable .cv{border-radius:4px;padding:1px 4px;margin:-1px -4px;font-variant-numeric:tabular-nums}
+.dtable .cv:hover{background:var(--mu);text-decoration:underline}
+.dtable .bar2[data-act]{cursor:pointer}
+.dheatg .hc[data-act],.dheatg .hv2[data-act]{cursor:pointer}
+.dheatg .hv2[data-act]:hover{text-decoration:underline}
+.dfunnel g[data-act]{cursor:pointer}.dfunnel g[data-act]:hover polygon{filter:brightness(1.08)}
+.gauge[data-act]{cursor:pointer;border-radius:6px;padding:3px 6px;margin:-3px -6px}.gauge[data-act]:hover{background:var(--mu)}
+.dfut .tile[data-act]{cursor:pointer;text-align:left}.dfut .tile[data-act]:hover{filter:brightness(.96)}
+.brow .track span[data-seg]{cursor:pointer}.brow .track span[data-seg]:hover{filter:brightness(1.12)}
+/* The modal borrows the dashboard's tokens via the .dash class; Bootstrap must still keep it hidden until shown. */
+.modal.dash{display:none;gap:0}
+#dashRec .modal-content{background:var(--sf);color:var(--tx);border-color:var(--bd);border-radius:14px}
+#dashRec .modal-header{border-bottom-color:var(--bd);align-items:flex-start;gap:12px;padding:14px 18px}
+#dashRec .modal-title{font-size:15px;font-weight:700;letter-spacing:-.01em}
+#dashRec .modal-footer{border-top-color:var(--bd);padding:8px 18px}
+#dashRec .modal-body{padding:0 18px 8px}
+#dashRec .dtable td{padding:8px 8px}
+#dashRec .dtable a{font-weight:600;color:var(--act);text-decoration:none}#dashRec .dtable a:hover{text-decoration:underline}
+#dashRec .dtable .mut{color:var(--t2)}
+#dashRec .dtable .st{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;background:var(--mu);text-transform:capitalize}
+#dashRec .dempty{min-height:160px}
+#dashRec .form-control{font-size:12.5px}
 </style>
 @endpush
 
@@ -266,6 +292,29 @@
     <div id="dashNoCards" class="text-center py-5" style="color:var(--t2)" hidden>Every card on this tab is hidden. Use Customise cards to bring them back.</div>
 </div>
 <div id="dashTip" role="tooltip"></div>
+<div class="modal fade dash" id="dashRec" tabindex="-1" aria-labelledby="dashRecTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div style="min-width:0">
+                    <h5 class="modal-title" id="dashRecTitle"></h5>
+                    <div class="small" id="dashRecSub" style="color:var(--t2)"></div>
+                </div>
+                <div class="d-flex gap-2 align-items-center ms-auto flex-shrink-0">
+                    <input type="search" class="form-control form-control-sm" id="dashRecSearch" placeholder="Search name, mobile, agent…" style="width:220px" aria-label="Search the list">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="dashRecFilter" hidden>Filter dashboard</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="dashRecCsv">CSV</button>
+                    <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+            <div class="modal-body" id="dashRecBody"></div>
+            <div class="modal-footer justify-content-between">
+                <span id="dashRecCount" class="small" style="color:var(--t2)"></span>
+                <div id="dashRecPager"></div>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -278,6 +327,8 @@ window.DASH = {
         summary: @json(route('dashboard.summary')),
         card:    @json(route('dashboard.card', ['id' => '__ID__'])),
         options: @json(route('dashboard.options', ['key' => '__KEY__'])),
+        records: @json(route('dashboard.records')),
+        lead:    @json(route('leads.show', ['lead' => '__ID__'])),
         page:    @json(route('dashboard')),
     },
 };

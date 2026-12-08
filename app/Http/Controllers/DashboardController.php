@@ -67,6 +67,19 @@ class DashboardController extends Controller
         ));
     }
 
+    /** The people or records behind one number on the dashboard. */
+    public function records(Request $request): JsonResponse
+    {
+        $this->validateRange($request);
+        $request->validate(['ms' => ['required', 'string'], 'pf' => ['nullable', 'date'], 'pt' => ['nullable', 'date'], 'hour' => ['nullable', 'integer', 'between:0,23']]);
+
+        return response()->json($this->analytics->records(
+            $request->user(),
+            CrmAnalytics::filters($request->all()),
+            $request->only(['ms', 'dim', 'key', 'by', 'bykey', 'hour', 'pf', 'pt', 'card', 'sub'])
+        ));
+    }
+
     public function options(Request $request, string $key): JsonResponse
     {
         $this->validateRange($request);

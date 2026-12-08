@@ -39,6 +39,7 @@ Route::middleware(['auth', 'single.device'])->group(function () {
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->name('dashboard.summary');
     Route::get('/dashboard/card/{id}', [DashboardController::class, 'card'])->name('dashboard.card');
     Route::get('/dashboard/options/{key}', [DashboardController::class, 'options'])->name('dashboard.options');
+    Route::get('/dashboard/records', [DashboardController::class, 'records'])->name('dashboard.records');
     Route::get('/pipeline', [DashboardController::class, 'pipeline'])->name('dashboard.pipeline');
     Route::get('/telecaller-stats', [DashboardController::class, 'telecallerStats'])->name('dashboard.telecaller_stats');
 

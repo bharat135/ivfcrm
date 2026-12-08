@@ -279,13 +279,13 @@
             const sp = k.spark || [], n = sp.length, mx = Math.max(1, ...sp);
             const pt = n > 1 ? sp.map((y, j) => (j ? 'L' : 'M') + (j / (n - 1) * 100).toFixed(1) + ' ' + (26 - y / mx * 23).toFixed(1)).join('') : 'M0 26L100 26';
             const can = hasTrend && CARDS.trend.series.includes(k.key), act = can && on.includes(k.key);
-            return '<button type="button" class="kpi hv" data-act="kpi" data-k="' + k.key + '" aria-pressed="' + (act ? 'true' : 'false') + '" title="' + (can ? 'Show or hide this on the trend chart' : esc(k.label) + ' in this period') + '">'
+            return '<div class="kpi' + (can ? ' hv' : '') + '" data-act="kpi" data-k="' + k.key + '" role="button" tabindex="0" aria-pressed="' + (act ? 'true' : 'false') + '" title="' + (can ? 'Show or hide this on the trend chart; click the number for the list' : 'Click the number for the list') + '">'
                 + '<span class="top"><span class="nm"><span class="sw" style="background:' + KC[i] + '"></span>' + esc(k.label) + '</span><span>' + (k.rate === null ? '' : fmt(k.rate, 'pct')) + '</span></span>'
-                + '<span class="mid"><span class="val">' + num(v) + '</span><svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="' + pt + 'L100 28L0 28Z" fill="' + KC[i] + '" opacity=".12"></path><path d="' + pt + '" fill="none" stroke="' + KC[i] + '" stroke-width="1.5" vector-effect="non-scaling-stroke"></path></svg></span>'
+                + '<span class="mid"><button type="button" class="val"' + drillAttr({ ms: k.key, t: [k.label] }) + ' title="See the list">' + num(v) + '</button><svg aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="' + pt + 'L100 28L0 28Z" fill="' + KC[i] + '" opacity=".12"></path><path d="' + pt + '" fill="none" stroke="' + KC[i] + '" stroke-width="1.5" vector-effect="non-scaling-stroke"></path></svg></span>'
                 + '<span class="bot">' + (S.cmp && ch !== null ? '<span class="pill ' + (good ? 'up' : 'dn') + '">' + (ch >= 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(ch * 10) / 10) + '%</span><span class="was">from ' + num(p) + '</span>' : (S.cmp && v && !p ? '<span class="was">none in the previous period</span>' : '')) + '</span>'
-                + '</button>';
+                + '</div>';
         }).join('');
-        document.getElementById('dashMinis').innerHTML = r.minis.map(m => '<div class="m"><div class="l">' + esc(m.label) + '</div><div class="v' + (m.bad && +m.value > 0 ? ' bad' : '') + '">' + fmt(m.value, m.fmt) + '</div></div>').join('');
+        document.getElementById('dashMinis').innerHTML = r.minis.map(m => '<div class="m"><div class="l">' + esc(m.label) + '</div><button type="button" class="v' + (m.bad && +m.value > 0 ? ' bad' : '') + '"' + drillAttr({ ms: m.key, t: [m.label] }) + ' title="See the list">' + fmt(m.value, m.fmt) + '</button></div>').join('');
     }
 
     // ------------------------------------------------------------------
@@ -440,6 +440,71 @@
         toggleFilter(r.filterKey, String(key));
     }
 
+    // ------------------------------------------------------------------
+    // Drill-down: every number opens the records behind it
+    // ------------------------------------------------------------------
+    /* spec: { ms, dim, key, by, bykey, hour, pf, pt, card, sub, t: [title parts], filterKey, filterVal } */
+    const drillAttr = spec => ' data-act="drill" data-spec="' + esc(JSON.stringify(spec)) + '"';
+    const specOf = (id, extra) => { const c = id ? cc(id, CARDS[id].w) : {}; return Object.assign({ card: id || '', sub: (c.sub || '') }, extra); };
+    /* A row of a card (bar, slice, table line): the measure for that dimension value. */
+    function rowDrill(id, r, key, ms, extra) {
+        if (key === '__other' || !r) return;
+        const c = cc(id, CARDS[id].w), def = CARDS[id];
+        ms = ms || (r.kind === 'stack' ? 'leads' : (['group', 'table'].includes(c.type) ? def.series[0] : c.ms));
+        const row = (r.rows || []).find(x => String(x.key) === String(key));
+        const rl = row ? row.label : String(key);
+        const spec = specOf(id, { ms, dim: r.dim, key: String(key), t: [label(ms), rl], filterKey: r.filterKey || '', filterVal: String(key) });
+        drill(Object.assign(spec, extra || {}));
+    }
+    const recEl = () => document.getElementById('dashRec');
+    const rec = { spec: null, rows: [], q: '', page: 0, tok: 0, res: null };
+    function drill(spec) {
+        const p = Object.assign(baseParams(), { ms: spec.ms });
+        ['dim', 'key', 'by', 'bykey', 'hour', 'pf', 'pt', 'card', 'sub'].forEach(k => { if (spec[k] !== undefined && spec[k] !== null && spec[k] !== '' || (k === 'key' && spec.dim) || (k === 'bykey' && spec.by)) p[k] = spec[k]; });
+        rec.spec = spec; rec.rows = []; rec.q = ''; rec.page = 0; rec.res = null;
+        const tok = ++rec.tok;
+        document.getElementById('dashRecTitle').textContent = (spec.t || [label(spec.ms)]).join(' · ');
+        document.getElementById('dashRecSub').textContent = (S.from === S.to ? dm(S.from) : dm(S.from) + ' to ' + dm(S.to)) + (spec.pf ? ', ' + (spec.pf === spec.pt ? dm(spec.pf) : dm(spec.pf) + ' to ' + dm(spec.pt)) : '');
+        document.getElementById('dashRecSearch').value = '';
+        const fb = document.getElementById('dashRecFilter');
+        fb.hidden = !(spec.filterKey && spec.filterVal !== undefined && spec.filterVal !== '' && FK.includes(spec.filterKey));
+        document.getElementById('dashRecBody').innerHTML = '<div class="dempty"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>';
+        document.getElementById('dashRecCount').textContent = ''; document.getElementById('dashRecPager').innerHTML = '';
+        bootstrap.Modal.getOrCreateInstance(recEl()).show();
+        $.getJSON(D.urls.records, p).done(r => { if (tok !== rec.tok) return; rec.res = r; rec.rows = r.rows || []; renderRecords(); })
+            .fail(() => { if (tok === rec.tok) document.getElementById('dashRecBody').innerHTML = '<div class="dempty"><i class="bi bi-exclamation-circle"></i>Could not load the list.</div>'; });
+    }
+    function renderRecords() {
+        const r = rec.res, body = document.getElementById('dashRecBody'); if (!r) return;
+        if (r.note) { body.innerHTML = '<div class="dempty">' + esc(r.note) + '</div>'; return; }
+        const q = rec.q.trim().toLowerCase();
+        const rows = q ? rec.rows.filter(x => [x.name, x.mobile, x.agent, x.stage, x.status, x.detail].some(v => String(v || '').toLowerCase().includes(q))) : rec.rows;
+        const per = 25, pages = Math.max(1, Math.ceil(rows.length / per)), pg = Math.min(rec.page, pages - 1), page = rows.slice(pg * per, pg * per + per);
+        const lead = id => D.urls.lead.replace('__ID__', id);
+        body.innerHTML = rows.length ? '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>#</th><th>Name</th><th>Mobile</th><th>Agent</th><th>Stage</th><th>Status</th><th>' + esc(r.whenLabel || 'When') + '</th><th>Details</th></tr></thead><tbody>'
+            + page.map((x, i) => '<tr><td class="rk">' + (pg * per + i + 1) + '</td><td><a href="' + esc(lead(x.id)) + '" target="_blank" rel="noopener">' + esc(x.name) + '</a></td><td class="mut">' + esc(x.mobile || '—') + '</td><td>' + esc(x.agent || 'Unassigned') + '</td><td>' + esc(x.stage || '—') + '</td><td><span class="st">' + esc(x.status || '—') + '</span></td><td class="mut" style="white-space:nowrap">' + esc(x.at || '—') + '</td><td class="mut">' + esc(x.detail || '') + '</td></tr>').join('')
+            + '</tbody></table></div>' : '<div class="dempty"><i class="bi bi-funnel"></i>' + (q ? 'Nothing matches the search' : 'Nothing to show') + '</div>';
+        document.getElementById('dashRecCount').textContent = (q ? rows.length + ' of ' : '') + num(r.total) + (r.total === 1 ? ' record' : ' records') + (r.total > rec.rows.length ? ', newest ' + num(rec.rows.length) + ' shown' : '');
+        document.getElementById('dashRecPager').innerHTML = pages > 1 ? '<div class="pager"><span class="pg">'
+            + '<button type="button" data-act="rpage" data-v="' + (pg - 1) + '"' + (pg === 0 ? ' disabled' : '') + ' aria-label="Previous page">‹</button>'
+            + Array.from({ length: pages }, (_, i) => '<button type="button" data-act="rpage" data-v="' + i + '" aria-pressed="' + (i === pg ? 'true' : 'false') + '">' + (i + 1) + '</button>').join('')
+            + '<button type="button" data-act="rpage" data-v="' + (pg + 1) + '"' + (pg === pages - 1 ? ' disabled' : '') + ' aria-label="Next page">›</button></span></div>' : '';
+    }
+    document.getElementById('dashRecSearch').addEventListener('input', e => { rec.q = e.target.value; rec.page = 0; renderRecords(); });
+    document.getElementById('dashRecFilter').addEventListener('click', () => { const sp = rec.spec; if (!sp) return; bootstrap.Modal.getOrCreateInstance(recEl()).hide(); toggleFilter(sp.filterKey, String(sp.filterVal)); });
+    document.getElementById('dashRecCsv').addEventListener('click', () => {
+        const r = rec.res; if (!r) return;
+        download(slug((rec.spec.t || ['records']).join('-')) + '-' + stamp() + '.csv', csvText([['Name', 'Mobile', 'Agent', 'Stage', 'Status', r.whenLabel || 'When', 'Details']].concat(rec.rows.map(x => [x.name, x.mobile, x.agent, x.stage, x.status, x.at, x.detail]))));
+    });
+    recEl().addEventListener('click', e => { const b = e.target.closest('[data-act="rpage"]'); if (b) { rec.page = +b.dataset.v; renderRecords(); } });
+    /* The end of a time bucket, for drilling into one point of a trend. */
+    function bucketEnd(start, unit) {
+        const d = parse(start);
+        if (unit === 'week') return iso(addDays(d, 6));
+        if (unit === 'month') return iso(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+        return start;
+    }
+
     // Time series ---------------------------------------------------------
     function renderTime(id, c, def, r, body) {
         const on = def.series.filter(k => (c.on || []).includes(k));
@@ -463,7 +528,7 @@
             series, colors,
             stroke: { curve: 'straight', width: series.map((s, i) => prevOn && i === series.length - 1 ? 1.5 : 2), dashArray: series.map((s, i) => prevOn && i === series.length - 1 ? 4 : 0) },
             fill: { type: 'solid', opacity: series.map(s => s.type === 'area' ? .14 : 1) },
-            markers: { size: 0, hover: { size: 5 }, strokeWidth: 2, strokeColors: css('--sf') },
+            markers: { size: line && n <= 70 ? 3 : 0, hover: { size: 5 }, strokeWidth: 2, strokeColors: css('--sf') },
             yaxis: yAxis(ax, k0),
             plotOptions: { bar: { columnWidth: colW(n, useOn.length), borderRadius: 3, borderRadiusApplication: 'end' } },
             dataLabels: !line && single && n <= 12 ? { enabled: true, offsetY: -18, formatter: v => fmt(v, k0), style: { fontSize: '10.5px', fontWeight: 600, colors: [css('--t2')] }, background: { enabled: false } } : { enabled: false },
@@ -474,8 +539,10 @@
         o.tooltip.shared = true; o.tooltip.intersect = false;
         if (r.unit === 'week') o.tooltip.x = { formatter: v => 'Week from ' + v };
         if (!line) o.plotOptions.bar.dataLabels = { position: 'top' };
+        const pick = (si, di) => { const ms = useOn[si], st = (r.starts || [])[di]; if (!ms || !st) return; setTimeout(() => drill(specOf(id, { ms, pf: st, pt: bucketEnd(st, r.unit), t: [label(ms), (r.unit === 'week' ? 'week from ' : '') + r.labels[di]] })), 0); };
+        o.chart.events = { markerClick: (e, ctx, cfg) => pick(cfg.seriesIndex, cfg.dataPointIndex), dataPointSelection: (e, ctx, cfg) => pick(cfg.seriesIndex, cfg.dataPointIndex) };
         mount(id, body, o);
-        return { sub, legend };
+        return { sub: sub + ', click a point for the list', legend };
     }
 
     // Funnel ----------------------------------------------------------------
@@ -497,8 +564,9 @@
             });
             o.xaxis.categories = steps.map(s => s.label);
             o.tooltip.y = { formatter: (v, ctx) => num(v) + ' · ' + Math.round(rate(ctx.dataPointIndex)) + '%' };
+            o.chart.events = { dataPointSelection: (e, ctx, cfg) => { const st = steps[cfg.dataPointIndex]; if (st) setTimeout(() => drill(specOf(id, { ms: st.key, t: [st.label] })), 0); } };
             mount(id, body, o);
-            return { sub };
+            return { sub: sub + '. Click a step for the list' };
         }
         const FX = 128, FW = 202, cx = FX + FW / 2, gap = 3, sh = (232 - gap * (n - 1)) / n;
         const wd = i => Math.max(top ? vs[Math.min(i, n - 1)] / top : 0, .16) * FW;
@@ -506,7 +574,7 @@
         steps.forEach((s, i) => {
             const y = i * (sh + gap), w0 = wd(i), w1 = i === n - 1 ? w0 : wd(i + 1), tt = .52, ly = y + sh * tt, lx = cx - (w0 / 2 - (w0 - w1) / 2 * tt);
             const pts = [[cx - w0 / 2, y], [cx + w0 / 2, y], [cx + w1 / 2, y + sh], [cx - w1 / 2, y + sh]].map(p => p.map(v => v.toFixed(1)).join(',')).join(' ');
-            g += '<g' + tip(i) + '><polygon points="' + pts + '" fill="' + pal.f[i] + '"></polygon>'
+            g += '<g' + tip(i) + drillAttr(specOf(id, { ms: s.key, t: [s.label] })) + ' role="button" tabindex="0"><polygon points="' + pts + '" fill="' + pal.f[i] + '"></polygon>'
                 + (Math.min(w0, w1) >= 44 ? '<text x="' + cx + '" y="' + (y + sh * .5 + 4).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">' + Math.round(rate(i) * 10) / 10 + '%</text>'
                     : '<text x="' + (cx + Math.max(w0, w1) / 2 + 5).toFixed(1) + '" y="' + (y + sh * .5 + 4).toFixed(1) + '" font-size="11.5" font-weight="700" fill="' + pal.ft[i] + '">' + Math.round(rate(i) * 10) / 10 + '%</text>')
                 + '<line x1="0" y1="' + ly.toFixed(1) + '" x2="' + lx.toFixed(1) + '" y2="' + ly.toFixed(1) + '" stroke="' + pal.f[i] + '" stroke-width="1" opacity=".7"></line>'
@@ -514,17 +582,17 @@
                 + '<text x="0" y="' + (y + sh * .86).toFixed(1) + '" font-size="11" fill="' + pal.ft[i] + '">' + num(vs[i]) + '</text></g>';
         });
         body.innerHTML = '<svg class="dfunnel" role="img" aria-label="' + esc(def.title) + '" viewBox="0 0 330 232" xmlns="http://www.w3.org/2000/svg">' + g + '</svg>';
-        return { sub };
+        return { sub: sub + '. Click a step for the list' };
     }
 
     // Gauges ----------------------------------------------------------------
     function renderGauge(id, c, def, r, body) {
         body.innerHTML = '<div class="dgauges">' + r.items.map(m => {
             const v = +m.value || 0, p = +m.previous || 0, d = Math.round((v - p) * 10) / 10;
-            return '<div class="gauge"><div class="r"><span>' + esc(m.label) + '</span><span><strong>' + fmt(m.value, m.key) + '</strong> ' + (S.cmp ? '<span class="d ' + (d >= 0 ? 'up' : 'dn') + '">' + (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d) + (fmtOf(m.key) === 'pct' ? ' pts' : '') + '</span>' : '') + '</span></div>'
+            return '<div class="gauge" role="button" tabindex="0"' + drillAttr(specOf(id, { ms: m.key, t: [m.label] })) + '><div class="r"><span>' + esc(m.label) + '</span><span><strong>' + fmt(m.value, m.key) + '</strong> ' + (S.cmp ? '<span class="d ' + (d >= 0 ? 'up' : 'dn') + '">' + (d >= 0 ? '▲ ' : '▼ ') + Math.abs(d) + (fmtOf(m.key) === 'pct' ? ' pts' : '') + '</span>' : '') + '</span></div>'
                 + '<div class="bar"><i style="width:' + Math.min(fmtOf(m.key) === 'pct' ? v : v * 10, 100) + '%"></i></div></div>';
         }).join('') + '</div>';
-        return { sub: S.cmp ? 'Change against the previous period' : 'Rates for the period' };
+        return { sub: (S.cmp ? 'Change against the previous period' : 'Rates for the period') + '. Click a rate for the list' };
     }
 
     // Heat map --------------------------------------------------------------
@@ -547,12 +615,12 @@
         let h = '<div class="dheatg"><div class="hg hd" style="' + cols + '"><span></span>' + hours.map(x => '<span>' + hr(x) + '</span>').join('') + '</div>';
         rows.forEach(x => {
             h += '<div class="hg' + (x.team ? ' team' : '') + '" style="' + cols + '"><span class="hl" title="' + esc(x.label) + '"><b>' + esc(x.label) + '</b>' + (tot(x) !== null ? '<i>' + fmt(tot(x), k) + '</i>' : '') + '</span>'
-                + hours.map(hh => { const v = x.hours[hh]; return '<span class="hc"' + tipAttr(x.label + ', ' + hrLong(hh), [[c1, fmt(v, k), label(k)]]) + ' style="background:' + bg(v) + '"></span>'; }).join('') + '</div>';
+                + hours.map(hh => { const v = x.hours[hh]; return '<span class="hc"' + tipAttr(x.label + ', ' + hrLong(hh), [[c1, fmt(v, k), label(k)]]) + (+v ? drillAttr(specOf(id, Object.assign({ ms: k, hour: hh, t: [label(k), x.label, hrLong(hh)] }, x.team ? {} : { dim: r.dim, key: String(x.key) }))) : '') + ' style="background:' + bg(v) + '"></span>'; }).join('') + '</div>';
         });
-        if (r.rate) h += '<div class="hg ft' + (narrow ? ' sm' : '') + '" style="' + cols + '"><span class="hl"><b>Connect %</b></span>' + hours.map(hh => '<span class="hv2"' + tipAttr(hrLong(hh), [[c1, (+r.rate[hh] ? Math.round(+r.rate[hh]) + '%' : '—'), 'Connect rate']]) + '>' + (+r.rate[hh] ? Math.round(+r.rate[hh]) + (narrow ? '' : '%') : '—') + '</span>').join('') + '</div>';
+        if (r.rate) h += '<div class="hg ft' + (narrow ? ' sm' : '') + '" style="' + cols + '"><span class="hl"><b>Connect %</b></span>' + hours.map(hh => '<span class="hv2"' + tipAttr(hrLong(hh), [[c1, (+r.rate[hh] ? Math.round(+r.rate[hh]) + '%' : '—'), 'Connect rate']]) + (+r.rate[hh] ? drillAttr(specOf(id, { ms: 'conn', hour: hh, t: ['Connected', hrLong(hh)] })) : '') + '>' + (+r.rate[hh] ? Math.round(+r.rate[hh]) + (narrow ? '' : '%') : '—') + '</span>').join('') + '</div>';
         h += '<div class="hs"><span>Less</span>' + ['var(--mu)'].concat(steps.map(a => rgba(c1, a))).map(x => '<i style="background:' + x + '"></i>').join('') + '<span>More</span></div></div>';
         body.innerHTML = h;
-        return { sub };
+        return { sub: sub + '. Click a cell for the list' };
     }
 
     // Two donuts side by side ----------------------------------------------------
@@ -563,8 +631,8 @@
         const sub = def.note || 'Call outcomes';
         if (!parts.some(p => p.tot)) return { sub, empty: true };
         body.innerHTML = '<div class="dpair' + (parts.length === 1 ? ' one' : '') + '">' + parts.map((p, i) => '<div class="pp"><div class="ring" data-i="' + i + '"></div><div class="pl">'
-            + p.rows.map((x, j) => { const col = x.color || fc[x.key] || P().s[j % 8]; const canF = p.filterKey && x.key !== '';
-                return '<button type="button" class="slice' + (canF ? ' hv' : ' nf') + ((S.f[p.filterKey] || []).includes(String(x.key)) ? ' on' : '') + '" data-act="prow" data-id="' + id + '" data-fk="' + esc(p.filterKey || '') + '" data-k="' + esc(x.key) + '"><span class="sw" style="background:' + col + '"></span><span class="lb">' + esc(x.label) + '</span><strong>' + num(x.value) + '</strong></button>'; }).join('')
+            + p.rows.map((x, j) => { const col = x.color || fc[x.key] || P().s[j % 8];
+                return '<button type="button" class="slice hv"' + drillAttr(specOf(id, { ms: x.key, t: [x.label] })) + '><span class="sw" style="background:' + col + '"></span><span class="lb">' + esc(x.label) + '</span><strong>' + num(x.value) + '</strong></button>'; }).join('')
             + '</div></div>').join('') + '</div>';
         charts[id] = parts.map((p, i) => {
             const el = body.querySelector('.ring[data-i="' + i + '"]');
@@ -572,7 +640,7 @@
             const o = apexBase('donut', 'count');
             Object.assign(o, {
                 series: p.rows.map(x => +x.value), labels: p.rows.map(x => x.label), colors: p.rows.map((x, j) => x.color || fc[x.key] || P().s[j % 8]),
-                chart: Object.assign(o.chart, { height: 150, width: 150 }),
+                chart: Object.assign(o.chart, { height: 150, width: 150, events: { dataPointSelection: (e, ctx, cfg) => { const x = p.rows[cfg.dataPointIndex]; if (x) setTimeout(() => drill(specOf(id, { ms: x.key, t: [x.label] })), 0); } } }),
                 stroke: { width: 2, colors: [css('--sf')] },
                 plotOptions: { pie: { expandOnClick: false, donut: { size: '72%', labels: { show: true, name: { show: true, fontSize: '11px', color: css('--t2'), offsetY: 16 }, value: { show: true, fontSize: '19px', fontWeight: 700, color: css('--tx'), offsetY: -8, formatter: () => fmt(p.center.value, p.center.fmt) },
                     total: { show: true, showAlways: true, label: p.center.label, fontSize: '11px', color: css('--t2'), formatter: () => fmt(p.center.value, p.center.fmt) } } } } },
@@ -581,7 +649,7 @@
             o.tooltip.y = { formatter: v => num(v) + ' · ' + Math.round(v / p.tot * 100) + '%' };
             const ch = new ApexCharts(el, o); ch.render(); return ch;
         }).filter(Boolean);
-        return { sub };
+        return { sub: sub + '. Click an outcome for the list' };
     }
 
     // Follow-ups and talk time ---------------------------------------------------
@@ -589,11 +657,11 @@
         const st = r.stats, pct = Math.max(0, Math.min(100, +st.fuR || 0)), R = 34, C = 2 * Math.PI * R;
         const hours = hourRange([r.hours.conn]);
         const sub = 'Follow-ups due in the period, and how long calls last by hour';
-        const tiles = [['Done', st.fudone, ''], ['Due today', st.futoday, 'warn'], ['Pending', st.fupend, ''], ['Overdue', st.fuoverdue, 'warn']];
+        const tiles = [['Done', st.fudone, '', 'fudone'], ['Due today', st.futoday, 'warn', 'futoday'], ['Pending', st.fupend, '', 'fupend'], ['Overdue', st.fuoverdue, 'warn', 'fuoverdue']];
         body.innerHTML = '<div class="dfut"><div class="top"><svg class="ringp" viewBox="0 0 80 80" role="img" aria-label="Follow-ups done"><circle cx="40" cy="40" r="' + R + '" fill="none" stroke="var(--mu)" stroke-width="7"></circle><circle cx="40" cy="40" r="' + R + '" fill="none" stroke="' + P().s[5] + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + (C * pct / 100).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 40 40)"></circle><text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="' + css('--tx') + '">' + Math.round(pct) + '%</text></svg>'
-            + '<div class="tiles">' + tiles.map(t => '<div class="tile ' + t[2] + '"><b>' + num(t[1]) + '</b><span>' + t[0] + '</span></div>').join('') + '</div></div>'
+            + '<div class="tiles">' + tiles.map(t => '<button type="button" class="tile ' + t[2] + '"' + drillAttr(specOf(id, { ms: t[3], t: ['Follow-ups ' + t[0].toLowerCase()] })) + '><b>' + num(t[1]) + '</b><span>' + t[0] + '</span></button>').join('') + '</div></div>'
             + '<div class="talk"><div class="th"><span class="cap">Avg talk time <i>(' + hrLong(hours[0]) + ' – ' + hrLong(hours[hours.length - 1]) + ')</i></span><b>' + dur(st.avgtalk) + '</b></div>'
-            + '<div class="tm">' + num(st.conn) + ' connected · ' + dur(st.talk) + ' talk</div><div class="apx"></div></div></div>';
+            + '<div class="tm"><button type="button" class="cv"' + drillAttr(specOf(id, { ms: 'conn', t: ['Connected calls'] })) + '>' + num(st.conn) + ' connected</button> · ' + dur(st.talk) + ' talk</div><div class="apx"></div></div></div>';
         const dataH = hours.map(h => +r.hours.avgtalk[h] || 0);
         if (!sum(dataH)) { body.querySelector('.apx').innerHTML = '<div class="dempty" style="height:120px">No connected calls</div>'; return { sub }; }
         const ax = nice(Math.max(60, ...dataH));
@@ -607,6 +675,7 @@
         });
         o.xaxis.categories = hours.map(hr);
         o.tooltip.x = { formatter: (v, ctx) => hrLong(hours[ctx.dataPointIndex]) + ' · ' + num(r.hours.conn[hours[ctx.dataPointIndex]]) + ' connected' };
+        o.chart.events = { dataPointSelection: (e, ctx, cfg) => { const h = hours[cfg.dataPointIndex]; if (h !== undefined) setTimeout(() => drill(specOf(id, { ms: 'conn', hour: h, t: ['Connected calls', hrLong(h)] })), 0); } };
         charts[id] = new ApexCharts(body.querySelector('.apx'), o); charts[id].render();
         return { sub };
     }
@@ -631,8 +700,9 @@
         o.xaxis.categories = hours.map(hr);
         o.tooltip.shared = true; o.tooltip.intersect = false;
         o.tooltip.x = { formatter: (v, ctx) => hrLong(hours[ctx.dataPointIndex]) + ' · ' + num(totals[ctx.dataPointIndex]) + ' calls' };
+        o.chart.events = { dataPointSelection: (e, ctx, cfg) => { const x = ser[cfg.seriesIndex], h = hours[cfg.dataPointIndex]; if (x && x.key !== '__other' && h !== undefined) setTimeout(() => drill(specOf(id, { ms: 'allcalls', dim: 'outcome', key: String(x.key), hour: h, t: [x.label, hrLong(h)] })), 0); } };
         mount(id, body, o);
-        return { sub, legend: ser.map((x, i) => legendItem(x.label, num(x.total), colors[i])).join('') };
+        return { sub: sub + '. Click a segment for the list', legend: ser.map((x, i) => legendItem(x.label, num(x.total), colors[i])).join('') };
     }
 
     /* Lists show five rows a page. Returns the rows of the current page, their offset and the controls. */
@@ -655,11 +725,12 @@
         const pgd = paged(id, rows);
         body.innerHTML = '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>#</th><th>Telecaller</th><th class="n">Calls</th><th>Connected / not answered</th><th class="n">Leads</th><th class="n">Int.</th><th>Int. / connect</th><th class="n">SV</th></tr></thead><tbody>'
             + pgd.rows.map((x, i) => { const v = x.values, calls = +v.calls || 0, conn = +v.conn || 0, na = Math.max(0, calls - conn), ic = +v.icR || 0;
-                return '<tr' + ((S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td class="rk">' + (pgd.start + i + 1) + '</td><td><button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td><td class="n">' + num(calls) + '</td>'
-                    + '<td><span class="bar2"' + tipAttr(x.label, [[tc, num(conn), 'connected'], [nc, num(na), 'not answered']]) + '><i style="width:' + (conn / mxCalls * 100) + '%;background:' + tc + '"></i><i style="width:' + (na / mxCalls * 100) + '%;background:' + nc + '"></i></span></td>'
-                    + '<td class="n">' + num(v.leads) + '</td><td class="n">' + num(v.interested) + '</td><td><span class="bar1"><i style="width:' + Math.min(100, ic) + '%;background:' + gc + '"></i></span><b>' + Math.round(ic) + '%</b></td><td class="n">' + num(v.visited) + '</td></tr>'; }).join('')
+                const cv = (ms, text) => '<button type="button" class="cv" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="' + ms + '">' + text + '</button>';
+                return '<tr' + ((S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td class="rk">' + (pgd.start + i + 1) + '</td><td><button type="button" class="nm" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="leads">' + esc(x.label) + '</button></td><td class="n">' + cv('calls', num(calls)) + '</td>'
+                    + '<td><span class="bar2" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="conn"' + tipAttr(x.label, [[tc, num(conn), 'connected'], [nc, num(na), 'not answered']]) + '><i style="width:' + (conn / mxCalls * 100) + '%;background:' + tc + '"></i><i style="width:' + (na / mxCalls * 100) + '%;background:' + nc + '"></i></span></td>'
+                    + '<td class="n">' + cv('leads', num(v.leads)) + '</td><td class="n">' + cv('interested', num(v.interested)) + '</td><td><span class="bar1"><i style="width:' + Math.min(100, ic) + '%;background:' + gc + '"></i></span><b>' + Math.round(ic) + '%</b></td><td class="n">' + cv('visited', num(v.visited)) + '</td></tr>'; }).join('')
             + '</tbody></table></div>' + pgd.html;
-        return { sub: 'Ranked by interested leads per connected call' + (canF ? '. Click a name to filter the dashboard' : ''), legend: legendItem('Connected', '', tc) + legendItem('Not answered', '', nc) + legendItem('SV = site visits', '', 'transparent') };
+        return { sub: 'Ranked by interested leads per connected call. Click a number for the list', legend: legendItem('Connected', '', tc) + legendItem('Not answered', '', nc) + legendItem('SV = site visits', '', 'transparent') };
     }
 
     /* A plain measures-by-dimension table: one row per group, one column per series, totals underneath. */
@@ -668,11 +739,11 @@
         const pgd = paged(id, rows);
         const totals = keys.map(k => fmtOf(k) === 'count' ? sum(rows.map(x => +x.values[k] || 0)) : null);
         body.innerHTML = '<div class="dtable-wrap"><table class="dtable"><thead><tr><th>' + esc(dl) + '</th>' + keys.map(k => '<th class="n">' + esc(label(k)) + '</th>').join('') + '</tr></thead><tbody>'
-            + pgd.rows.map(x => '<tr' + (canF && (S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td>' + (x.color ? '<span class="sw" style="background:' + x.color + '"></span>' : '') + '<button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td>'
-                + keys.map(k => '<td class="n">' + fmt(x.values[k], k) + '</td>').join('') + '</tr>').join('')
+            + pgd.rows.map(x => '<tr' + (canF && (S.f[r.filterKey] || []).includes(String(x.key)) ? ' class="on"' : '') + '><td>' + (x.color ? '<span class="sw" style="background:' + x.color + '"></span>' : '') + '<button type="button" class="nm" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="' + keys[0] + '">' + esc(x.label) + '</button></td>'
+                + keys.map(k => '<td class="n">' + (+x.values[k] ? '<button type="button" class="cv" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="' + k + '">' + fmt(x.values[k], k) + '</button>' : fmt(x.values[k], k)) + '</td>').join('') + '</tr>').join('')
             + (rows.length > 1 ? '<tr class="tot"><td>All</td>' + totals.map((t, i) => '<td class="n">' + (t === null ? '—' : fmt(t, keys[i])) + '</td>').join('') + '</tr>' : '')
             + '</tbody></table></div>' + pgd.html;
-        return { sub: keys.map(label).join(', ') + ' by ' + dl.toLowerCase() + (canF ? '. Click a row to filter the dashboard' : '') };
+        return { sub: keys.map(label).join(', ') + ' by ' + dl.toLowerCase() + '. Click a number for the list' };
     }
 
     // Stacked bars ----------------------------------------------------------
@@ -684,10 +755,10 @@
         const canF = !!r.filterKey, pgd = paged(id, r.rows);
         body.innerHTML = '<div class="brows">' + pgd.rows.map(x => {
             const on = canF && (S.f[r.filterKey] || []).includes(String(x.key));
-            return '<button type="button" class="brow' + (canF ? ' hv' : ' nf') + (on ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, x.segments.map((s, i) => [col(i), num(s.count), s.label])) + '>'
-                + '<span class="lb">' + esc(x.label) + '</span><span class="track">' + x.segments.map((s, i) => s.count ? '<span style="width:' + (s.count / mx * 100) + '%;background:' + col(i) + '"></span>' : '').join('') + '</span><span class="vl">' + num(x.total) + '</span></button>';
+            return '<button type="button" class="brow hv' + (on ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, x.segments.map((s, i) => [col(i), num(s.count), s.label])) + '>'
+                + '<span class="lb">' + esc(x.label) + '</span><span class="track">' + x.segments.map((s, i) => s.count ? '<span data-seg="' + i + '" style="width:' + (s.count / mx * 100) + '%;background:' + col(i) + '"></span>' : '').join('') + '</span><span class="vl">' + num(x.total) + '</span></button>';
         }).join('') + '</div>' + pgd.html;
-        return { sub: sub + (canF ? '. Click one to filter the dashboard' : ''), legend: r.legend.map((l, i) => legendItem(l.label, num(l.count), col(i))).join('') };
+        return { sub: sub + '. Click a bar or a segment for the list', legend: r.legend.map((l, i) => legendItem(l.label, num(l.count), col(i))).join('') };
     }
 
     // Grouped: bars, columns, grouped columns, donut, scatter -------------------
@@ -706,7 +777,7 @@
         if (t === 'table') return renderTable(id, c, def, r, body);
         const k = keys[0], f = fmtOf(k);
         const act = key => canF && (S.f[r.filterKey] || []).includes(String(key));
-        const clickHint = canF ? '. Click one to filter the dashboard' : '';
+        const clickHint = '. Click one for the list';
 
         // Horizontal bars (also the fallback for donuts of rates)
         const rateLike = f === 'pct' || f === 'avg' || ['cpl', 'cpv', 'cpc'].includes(k);
@@ -714,7 +785,7 @@
             const mx = Math.max(1e-9, ...rows.map(x => +x.values[k] || 0)), pgd = paged(id, rows);
             body.innerHTML = '<div class="brows">' + pgd.rows.map(x => {
                 const v = x.values[k];
-                return '<button type="button" class="brow' + (canF ? ' hv' : ' nf') + (act(x.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, [[css('--c1'), fmt(v, k), label(k)]]) + '>'
+                return '<button type="button" class="brow hv' + (act(x.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '"' + tipAttr(x.label, [[css('--c1'), fmt(v, k), label(k)]]) + '>'
                     + '<span class="lb">' + esc(x.label) + '</span><span class="track"><span class="single" style="width:' + ((+v || 0) / mx * 100) + '%;background:var(--c1);min-width:' + (+v ? 2 : 0) + 'px"></span></span><span class="vl">' + fmt(v, k) + '</span></button>';
             }).join('') + '</div>' + pgd.html;
             return { sub: sub + clickHint };
@@ -737,10 +808,10 @@
             o.xaxis.labels.maxHeight = 44;
             if (!single) o.tooltip.y = { formatter: (v, ctx) => fmt(v, keys[ctx.seriesIndex]) };
             o.tooltip.shared = !single; o.tooltip.intersect = single;
-            if (canF) o.chart.events = { dataPointSelection: (e, ctx, cfg) => { const row = rows[cfg.dataPointIndex]; if (row) setTimeout(() => onRowPick(r, row.key), 0); } };
+            o.chart.events = { dataPointSelection: (e, ctx, cfg) => { const row = rows[cfg.dataPointIndex]; if (row) setTimeout(() => rowDrill(id, r, row.key, keys[cfg.seriesIndex] || k), 0); } };
             mount(id, body, o);
             const legend = single ? '' : keys.map((q, j) => legendItem(label(q), isAdditive(q) ? fmt(sum(rows.map(x => x.values[q])), q) : '', pal.s[j % 8])).join('');
-            return { sub: sub + (single ? clickHint : ''), legend };
+            return { sub: sub + clickHint, legend };
         }
 
         if (t === 'donut') {
@@ -755,17 +826,17 @@
                 const pgd = paged(id, rows), page = pgd.rows;
                 const short = { contactR: 'Ans.', interested: 'Int.', dpl: 'Dials/lead' };
                 table = '<table class="dtable mini"><thead><tr><th>' + esc(DIMS[dim] || dim) + '</th>' + extra.map(q => '<th class="n">' + esc(short[q] || label(q)) + '</th>').join('') + '</tr></thead><tbody>'
-                    + page.map(x => '<tr' + (act(x.key) ? ' class="on"' : '') + '><td><button type="button" class="nm' + (canF ? '' : ' nf') + '" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td>'
-                        + extra.map(q => '<td class="n">' + (q === 'dpl' ? '<span class="pillv ' + ((+x.values[q] || 0) > 5 ? 'warn' : 'good') + '">' + fmt(x.values[q], q) + '</span>' : fmt(x.values[q], q)) + '</td>').join('') + '</tr>').join('')
+                    + page.map(x => '<tr' + (act(x.key) ? ' class="on"' : '') + '><td><button type="button" class="nm" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '">' + esc(x.label) + '</button></td>'
+                        + extra.map(q => '<td class="n">' + (q === 'dpl' ? '<span class="pillv ' + ((+x.values[q] || 0) > 5 ? 'warn' : 'good') + '">' + fmt(x.values[q], q) + '</span>' : '<button type="button" class="cv" data-act="row" data-id="' + id + '" data-k="' + esc(x.key) + '" data-ms="' + q + '">' + fmt(x.values[q], q) + '</button>') + '</td>').join('') + '</tr>').join('')
                     + '</tbody></table>' + pgd.html;
             }
             body.innerHTML = '<div class="ddonut' + (extra.length ? ' compact' : '') + '"><div class="ring"></div><div class="slices">' + slices.map(s =>
-                '<button type="button" class="slice' + (canF && s.key !== '__other' ? ' hv' : ' nf') + (act(s.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(s.key) + '"><span class="sw" style="background:' + s.color + '"></span><span class="lb">' + esc(s.label) + '</span><strong>' + fmt(s.v, k) + '</strong><span class="pc">' + Math.round(s.v / tot * 100) + '%</span></button>').join('') + '</div></div>' + table;
+                '<button type="button" class="slice' + (s.key !== '__other' ? ' hv' : ' nf') + (act(s.key) ? ' on' : '') + '" data-act="row" data-id="' + id + '" data-k="' + esc(s.key) + '"><span class="sw" style="background:' + s.color + '"></span><span class="lb">' + esc(s.label) + '</span><strong>' + fmt(s.v, k) + '</strong><span class="pc">' + Math.round(s.v / tot * 100) + '%</span></button>').join('') + '</div></div>' + table;
             const ringPx = extra.length ? 120 : 170;
             const o = apexBase('donut', k);
             Object.assign(o, {
                 series: slices.map(s => s.v), labels: slices.map(s => s.label), colors: slices.map(s => s.color),
-                chart: Object.assign(o.chart, { height: ringPx, width: ringPx, events: canF ? { dataPointSelection: (e, ctx, cfg) => { const s = slices[cfg.dataPointIndex]; if (s) setTimeout(() => onRowPick(r, s.key), 0); } } : {} }),
+                chart: Object.assign(o.chart, { height: ringPx, width: ringPx, events: { dataPointSelection: (e, ctx, cfg) => { const s = slices[cfg.dataPointIndex]; if (s) setTimeout(() => rowDrill(id, r, s.key, k), 0); } } }),
                 stroke: { width: 2, colors: [css('--sf')] },
                 plotOptions: { pie: { expandOnClick: false, donut: { size: '68%', labels: { show: true, name: { show: true, fontSize: '11px', color: css('--t2'), offsetY: extra.length ? 14 : 18 }, value: { show: true, fontSize: extra.length ? '16px' : '20px', fontWeight: 700, color: css('--tx'), offsetY: -8, formatter: v => fmt(v, k) },
                     total: { show: true, showAlways: true, label: unit, fontSize: '11px', color: css('--t2'), formatter: () => fmt(tot, k) } } } } },
@@ -923,11 +994,24 @@
                 setCfg(id, { on: next }); renderBody(id, cc(id, baseW)); if (id === 'trend') renderSummary();
                 break;
             }
-            case 'row': { const r = data[id]; if (r) onRowPick(r, b.dataset.k); break; }
-            case 'prow': if (b.dataset.fk && b.dataset.k !== '') toggleFilter(b.dataset.fk, b.dataset.k); break;
+            case 'row': {
+                const r = data[id]; if (!r) break;
+                const seg = e.target.closest('[data-seg]');
+                const row = (r.rows || []).find(x => String(x.key) === b.dataset.k);
+                const sg = seg && r.kind === 'stack' && row ? row.segments[+seg.dataset.seg] : null;
+                rowDrill(id, r, b.dataset.k, b.dataset.ms, sg ? { by: r.by, bykey: String(sg.key), t: ['Leads', row.label, sg.label] } : null);
+                break;
+            }
+            case 'drill': { try { drill(JSON.parse(b.dataset.spec)); } catch (x) { console.error(x); } break; }
             case 'menu': openMenu(b, id); break;
             case 'retry': loadCard(id, baseW); break;
         }
+    });
+
+    root.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const el = e.target.closest('[role="button"][data-act]'); if (!el || el.tagName === 'BUTTON') return;
+        e.preventDefault(); el.click();
     });
 
     // Theme changes repaint every chart with that theme's palette.

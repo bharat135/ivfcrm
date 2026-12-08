@@ -10,6 +10,7 @@ use App\Models\PipelineStage;
 use App\Models\TreatmentCycle;
 use App\Models\User;
 use App\Support\AcquisitionChannel;
+use App\Support\PhoneNumber;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -138,6 +139,7 @@ class CrmAnalytics
             'wrong'      => ['Wrong number', 'calls', "SUM(call_logs.direction = 'outbound' AND $wrong)", 'count'],
 
             'appts'      => ['Appointments', 'appointments', 'COUNT(*)', 'count'],
+            'abook'      => ['Appointments booked', 'bookings', "SUM(appointments.status <> 'cancelled')", 'count'],
             'avisited'   => ['Visited', 'appointments', "SUM(appointments.status = 'visited')", 'count'],
             'anoshow'    => ['No show', 'appointments', "SUM(appointments.status = 'no_show')", 'count'],
             'fus'        => ['Follow-ups', 'followups', 'COUNT(*)', 'count'],
@@ -182,7 +184,7 @@ class CrmAnalytics
     public static function cards(): array
     {
         return [
-            'trend'      => ['title' => 'Leads, appointments and visits', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['leads', 'contacted', 'booked', 'visited', 'won'], 'on' => ['leads', 'booked', 'visited'], 'sub' => 'channel', 'time' => true],
+            'trend'      => ['title' => 'Leads, appointments and visits', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['leads', 'contacted', 'abook', 'visited', 'won'], 'on' => ['leads', 'booked', 'visited'], 'sub' => 'channel', 'time' => true],
             'calltrend'  => ['title' => 'Calling activity', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['calls', 'conn', 'missed'], 'on' => ['calls', 'conn'], 'sub' => 'agent', 'time' => true, 'note' => 'Calls made in the period'],
             'appttrend'  => ['title' => 'Appointments over time', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['appts', 'avisited', 'anoshow'], 'on' => ['appts', 'avisited', 'anoshow'], 'sub' => 'center', 'time' => true, 'note' => 'By the appointment date'],
             'spendtrend' => ['title' => 'Ad spend over time', 'w' => 8, 'types' => ['area', 'line', 'col'], 'series' => ['spend'], 'on' => ['spend'], 'sub' => 'campaign', 'time' => true],
@@ -306,14 +308,13 @@ class CrmAnalytics
             [$pFrom, $pTo] = $this->previous($from, $to);
             $days = $this->days($from, $to);
 
-            $kpiKeys = ['leads', 'contacted', 'booked', 'visited', 'won', 'dead'];
+            // Appointments booked counts bookings made in the period, whatever the lead's date.
+            $kpiKeys = ['leads', 'contacted', 'abook', 'visited', 'won', 'dead'];
             $now  = $this->totals($user, $filters, $kpiKeys, $from, $to);
             $prev = $this->totals($user, $filters, $kpiKeys, $pFrom, $pTo);
 
             // Sparklines: the KPI counts per day, folded into at most 14 points.
-            $daily = $this->base('leads', $user, $filters, $from, $to)
-                ->selectRaw('DATE(leads.created_at) AS d, ' . $this->selects($kpiKeys))
-                ->groupBy('d')->get()->keyBy('d');
+            $daily = $this->dailyTotals($user, $filters, $kpiKeys, $from, $to);
             $points = min(max($days, 2), 14);
             $sparks = array_fill_keys($kpiKeys, array_fill(0, $points, 0));
             for ($i = 0; $i < $days; $i++) {
@@ -323,7 +324,7 @@ class CrmAnalytics
                 }
                 $slot = min($points - 1, (int) floor($i / ($days / $points)));
                 foreach ($kpiKeys as $k) {
-                    $sparks[$k][$slot] += (int) $row->{'m_' . $k};
+                    $sparks[$k][$slot] += (int) ($row[$k] ?? 0);
                 }
             }
 
@@ -334,7 +335,7 @@ class CrmAnalytics
                     'label'    => $k === 'leads' ? 'Leads created' : self::measures()[$k][0],
                     'value'    => $now[$k],
                     'previous' => $prev[$k],
-                    'rate'     => $k === 'leads' ? null : ($now['leads'] > 0 ? round($now[$k] / $now['leads'] * 100, 1) : 0.0),
+                    'rate'     => in_array($k, ['leads', 'abook']) ? null : ($now['leads'] > 0 ? round($now[$k] / $now['leads'] * 100, 1) : 0.0),
                     'inverse'  => $k === 'dead',
                     'spark'    => $sparks[$k],
                 ];
@@ -426,6 +427,102 @@ class CrmAnalytics
 
             return $this->grouped($user, $filters, $dim, array_values(array_unique(array_merge([$ms], $def['extra'] ?? []))), $from, $to);
         });
+    }
+
+    /**
+     * The records behind one number: the rows a measure counts, narrowed to
+     * a dimension value, a split value, an hour of day and/or a date bucket.
+     * One row per thing counted (a lead, a call, an appointment...), newest
+     * first, capped at 300, with the full count alongside.
+     */
+    public function records(User $user, array $filters, array $opt): array
+    {
+        $ms = (string) ($opt['ms'] ?? '');
+        $m  = self::measures()[$ms] ?? abort(404, 'Unknown measure.');
+        if (is_array($m[2])) { // a rate: list what its numerator counts
+            $ms = $m[2][1];
+            $m  = self::measures()[$ms];
+        }
+        $base = $m[1];
+        if ($base === 'spend') {
+            return ['base' => $base, 'total' => 0, 'rows' => [], 'note' => 'Ad spend is a figure per day and campaign, not a list of people.'];
+        }
+
+        // The per-card filter, as card() applies it.
+        $def = self::cards()[$opt['card'] ?? ''] ?? null;
+        if ($def && ! empty($opt['sub']) && ! empty($def['sub']) && isset(self::DIM_FILTER[$def['sub']])) {
+            $filters[self::DIM_FILTER[$def['sub']]] = [(string) $opt['sub']];
+        }
+
+        [$from, $to] = $this->range($filters);
+        if (! empty($opt['pf'])) {
+            $from = max($from, Carbon::parse($opt['pf'])->startOfDay());
+        }
+        if (! empty($opt['pt'])) {
+            $to = min($to, Carbon::parse($opt['pt'])->endOfDay());
+        }
+
+        $q = $this->base($base, $user, $filters, $from, $to, [$ms]);
+
+        // The measure's own condition: SUM(cond) counts the rows where cond holds.
+        if (preg_match('/^SUM\((.*)\)$/s', $m[2], $mm)) {
+            $q->whereRaw('(' . $mm[1] . ') > 0');
+        } elseif (preg_match('/^COUNT\((.+)\)$/s', $m[2], $mm) && trim($mm[1]) !== '*') {
+            $q->whereRaw($mm[1] . ' IS NOT NULL');
+        }
+
+        foreach ([['dim', 'key'], ['by', 'bykey']] as [$dk, $kk]) {
+            $dim = (string) ($opt[$dk] ?? '');
+            if ($dim === '' || ! isset($opt[$kk])) {
+                continue;
+            }
+            $expr = $this->dimExpr($dim, $base) ?? abort(422, 'That split is not available here.');
+            $this->dimWhere($q, $dim, $base);
+            $key = (string) $opt[$kk];
+            if ($dim === 'channel') {
+                $q->whereRaw('LOWER(' . $expr . ') IN (' . implode(',', array_fill(0, count($this->channelAliases([$key])), '?')) . ')', $this->channelAliases([$key]));
+            } elseif ($key === '') {
+                $q->whereRaw('(' . $expr . ') IS NULL');
+            } else {
+                $q->whereRaw('(' . $expr . ') = ?', [$key]);
+            }
+        }
+        if (isset($opt['hour']) && $opt['hour'] !== '') {
+            $q->whereRaw($this->hourExpr($base) . ' = ?', [(int) $opt['hour']]);
+        }
+
+        $agent = '(SELECT u.name FROM users u WHERE u.id = leads.assigned_to)';
+        $stage = '(SELECT ps.name FROM pipeline_stages ps WHERE ps.id = leads.stage_id)';
+        $disp  = fn ($col) => "(SELECT d.name FROM dispositions d WHERE d.id = $col)";
+        [$when, $detail, $whenLabel] = match ($base) {
+            'calls'        => ['COALESCE(call_logs.started_at, call_logs.created_at)', "CONCAT_WS(' · ', call_logs.direction, call_logs.status, IF(COALESCE(call_logs.talk_seconds, 0) > 0, CONCAT(call_logs.talk_seconds, 's talk'), NULL), " . $disp('call_logs.disposition_id') . ", (SELECT u.name FROM users u WHERE u.id = call_logs.user_id))", 'Called'],
+            'appointments' => ['appointments.scheduled_at', "CONCAT_WS(' · ', appointments.status, appointments.type, (SELECT dr.name FROM doctors dr WHERE dr.id = appointments.doctor_id))", 'Scheduled'],
+            'bookings'     => ['appointments.created_at', "CONCAT_WS(' · ', appointments.status, DATE_FORMAT(appointments.scheduled_at, 'for %d %b %H:%i'), (SELECT dr.name FROM doctors dr WHERE dr.id = appointments.doctor_id))", 'Booked'],
+            'followups'    => ['follow_ups.scheduled_at', "CONCAT_WS(' · ', follow_ups.status, follow_ups.type, (SELECT u.name FROM users u WHERE u.id = COALESCE(follow_ups.delegated_to, follow_ups.user_id)))", 'Due'],
+            'cycles'       => ['treatment_cycles.started_on', "CONCAT_WS(' · ', treatment_cycles.type, treatment_cycles.status, IF(COALESCE(treatment_cycles.package_amount, 0) > 0, CONCAT('₹', FORMAT(treatment_cycles.package_amount, 0)), NULL))", 'Started'],
+            default        => ['leads.created_at', "CONCAT_WS(' · ', " . $disp('leads.disposition_id') . ', ' . $disp('leads.sub_disposition_id') . ')', 'Created'],
+        };
+
+        $total = (clone $q)->count(DB::raw('*'));
+        $rows = $q->selectRaw("leads.id AS lead_id, leads.name, leads.mobile, leads.status, $agent AS agent, $stage AS stage, $when AS at, $detail AS detail")
+            ->reorder()->orderByDesc(DB::raw($when))->limit(300)->get();
+
+        return [
+            'base'      => $base,
+            'measure'   => $m[0],
+            'whenLabel' => $whenLabel,
+            'total'     => (int) $total,
+            'rows'      => $rows->map(fn ($r) => [
+                'id'     => (int) $r->lead_id,
+                'name'   => $r->name ?: 'Unnamed',
+                'mobile' => PhoneNumber::display($r->mobile),
+                'agent'  => $r->agent,
+                'stage'  => $r->stage,
+                'status' => $r->status,
+                'at'     => $r->at ? Carbon::parse($r->at)->format('d M Y H:i') : null,
+                'detail' => $r->detail,
+            ])->values()->all(),
+        ];
     }
 
     /** Options for one global filter dropdown, with the lead count behind each. */
@@ -741,6 +838,7 @@ class CrmAnalytics
         $labels = [];
         $index  = [];
         $series = array_fill_keys($keys, []);
+        $starts = [];
         $previous = array_fill_keys($keys, []);
         $rawNow = array_fill_keys($keys, []);
         $rawPrev = array_fill_keys($keys, []);
@@ -752,6 +850,7 @@ class CrmAnalytics
             if (! isset($index[$b])) {
                 $index[$b] = count($labels);
                 $labels[] = $label($d);
+                $starts[] = $d->toDateString();
                 foreach ($keys as $k) {
                     $rawNow[$k][] = [];
                     $rawPrev[$k][] = [];
@@ -774,7 +873,7 @@ class CrmAnalytics
 
         $totals = $this->resolve($keys, array_map(fn ($c) => array_sum(array_column($now, $c)), array_combine($components, $components)));
 
-        return ['kind' => 'time', 'unit' => $gran, 'labels' => $labels, 'series' => $series, 'previous' => $previous, 'totals' => $totals,
+        return ['kind' => 'time', 'unit' => $gran, 'labels' => $labels, 'starts' => $starts, 'series' => $series, 'previous' => $previous, 'totals' => $totals,
             'note' => in_array('spend', $components) && ! $this->spendAllowed($filters) ? 'Spend only answers to the centre, channel and campaign filters; clear the others to see it.' : null];
     }
 
@@ -833,6 +932,14 @@ class CrmAnalytics
                     ->join('leads', 'leads.id', '=', 'appointments.lead_id')
                     ->whereNull('leads.merged_into_id')
                     ->whereBetween('appointments.scheduled_at', [$from, $to]);
+                $lead->scopeForUser($q, $user);
+                break;
+
+            case 'bookings':
+                $q = Appointment::query()
+                    ->join('leads', 'leads.id', '=', 'appointments.lead_id')
+                    ->whereNull('leads.merged_into_id')
+                    ->whereBetween('appointments.created_at', [$from, $to]);
                 $lead->scopeForUser($q, $user);
                 break;
 
@@ -938,6 +1045,7 @@ class CrmAnalytics
         $time = match ($base) {
             'calls'        => 'COALESCE(call_logs.started_at, call_logs.created_at)',
             'appointments' => 'appointments.scheduled_at',
+            'bookings'     => 'appointments.created_at',
             'followups'    => 'follow_ups.scheduled_at',
             'cycles'       => 'treatment_cycles.started_on',
             'spend'        => 'channel_spend.date',
@@ -945,8 +1053,8 @@ class CrmAnalytics
         };
 
         return match ($dim) {
-            'center'   => match ($base) { 'appointments' => 'appointments.center_id', 'cycles' => 'treatment_cycles.center_id', 'spend' => null, default => 'leads.center_id' },
-            'agent'    => match ($base) { 'calls' => 'call_logs.user_id', 'followups' => 'COALESCE(follow_ups.delegated_to, follow_ups.user_id)', 'appointments' => 'appointments.created_by', 'cycles', 'spend' => null, default => 'leads.assigned_to' },
+            'center'   => match ($base) { 'appointments', 'bookings' => 'appointments.center_id', 'cycles' => 'treatment_cycles.center_id', 'spend' => null, default => 'leads.center_id' },
+            'agent'    => match ($base) { 'calls' => 'call_logs.user_id', 'followups' => 'COALESCE(follow_ups.delegated_to, follow_ups.user_id)', 'appointments', 'bookings' => 'appointments.created_by', 'cycles', 'spend' => null, default => 'leads.assigned_to' },
             'origin'   => $base === 'spend' ? null : "CASE WHEN LOWER(COALESCE(leads.channel, 'manual')) IN ('" . implode("','", self::DIGITAL_CHANNELS) . "') THEN 'digital' WHEN LOWER(COALESCE(leads.channel, 'manual')) IN ('" . implode("','", self::IMPORT_CHANNELS) . "') THEN 'import' ELSE 'incoming' END",
             'channel'  => $base === 'spend' ? 'channel_spend.channel' : "COALESCE(leads.channel, 'manual')",
             'source'   => $base === 'spend' ? null : 'leads.lead_source_id',
@@ -995,6 +1103,7 @@ class CrmAnalytics
         return match ($base) {
             'calls'        => 'HOUR(COALESCE(call_logs.started_at, call_logs.created_at))',
             'appointments' => 'HOUR(appointments.scheduled_at)',
+            'bookings'     => 'HOUR(appointments.created_at)',
             default        => 'HOUR(leads.created_at)',
         };
     }
@@ -1004,6 +1113,7 @@ class CrmAnalytics
         return match ($base) {
             'calls'        => 'DATE(COALESCE(call_logs.started_at, call_logs.created_at))',
             'appointments' => 'DATE(appointments.scheduled_at)',
+            'bookings'     => 'DATE(appointments.created_at)',
             'followups'    => 'DATE(follow_ups.scheduled_at)',
             'cycles'       => 'treatment_cycles.started_on',
             'spend'        => 'channel_spend.date',
