@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Mail\DailyTeamSummary;
 use App\Mail\DailyTelecallingReport;
 use App\Services\Reports\AgentPerformanceReport;
 use Illuminate\Console\Command;
@@ -19,9 +20,10 @@ class SendDailyTelecallingReport extends Command
         {--date= : The day to report (Y-m-d); defaults to today}
         {--from= : Start of a range (Y-m-d); with --to, replaces --date}
         {--to= : End of a range (Y-m-d)}
-        {--recipient=* : Send to these addresses instead of config reports.daily.recipients}';
+        {--recipient=* : Send to these addresses instead of config reports.daily.recipients}
+        {--only= : Send just one of the two mails: agent (agent-wise table) or team (one-line team summary)}';
 
-    protected $description = 'Email the daily telecalling report (dials, connects, appointments, visits per centre, FTD/MTD)';
+    protected $description = 'Email the daily telecalling report (agent-wise table) and the team summary (dials, connects, appointments, visits, missed visits)';
 
     public function handle(AgentPerformanceReport $report): int
     {
@@ -35,12 +37,27 @@ class SendDailyTelecallingReport extends Command
             return self::SUCCESS;
         }
 
+        $only = $this->option('only');
+        if ($only !== null && ! in_array($only, ['agent', 'team'], true)) {
+            $this->error('--only must be "agent" or "team".');
+
+            return self::INVALID;
+        }
+
         $data = $report->build($from, $to);
 
-        Mail::to($recipients)->send(new DailyTelecallingReport($data));
+        $sent = [];
+        if ($only !== 'team') {
+            Mail::to($recipients)->send(new DailyTelecallingReport($data));
+            $sent[] = 'agent-wise report';
+        }
+        if ($only !== 'agent') {
+            Mail::to($recipients)->send(new DailyTeamSummary($data));
+            $sent[] = 'team summary';
+        }
 
         $this->info(sprintf(
-            'Telecalling report for %s sent to %s (%d agents, %d dials, %d visits).',
+            ucfirst(implode(' and ', $sent)) . ' for %s sent to %s (%d agents, %d dials, %d visits).',
             $from->isSameDay($to) ? $to->format('d-m-Y') : $from->format('d-m-Y') . ' to ' . $to->format('d-m-Y'),
             implode(', ', $recipients),
             count($data['rows']),
