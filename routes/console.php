@@ -78,9 +78,9 @@ Schedule::job(new \App\Jobs\ReassignIdleLeadsJob)->everyFiveMinutes()->name('rea
 Schedule::job(new \App\Jobs\DelegateLeaveFollowUpsJob)->everyFifteenMinutes()->name('delegate-leave-followups')->withoutOverlapping();
 
 // Management's daily telecalling scorecard (dials, connects, appointments,
-// visits per centre, FTD/MTD) goes out every evening.
+// visits per centre, FTD/MTD) goes out every evening at 8 pm.
 Schedule::command('reports:daily-telecalling')
-    ->dailyAt(config('reports.daily.send_at', '20:30'))
+    ->dailyAt(config('reports.daily.send_at', '20:00'))
     ->name('daily-telecalling-report')
     ->withoutOverlapping();
 

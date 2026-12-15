@@ -18,7 +18,7 @@ return [
             'DAILY_REPORT_RECIPIENTS',
             'clinical.operations@prevoirivf.com,CEO@prevoirivf.com,CCO@prevoirivf.com,crm.qaqc@prevoirivf.com'
         ))))),
-        'send_at' => env('DAILY_REPORT_SEND_AT', '20:30'),
+        'send_at' => env('DAILY_REPORT_SEND_AT', '20:00'),
     ],
 
 ];
