@@ -6,6 +6,7 @@ use App\Models\Appointment;
 use App\Models\Center;
 use App\Models\Doctor;
 use App\Models\Lead;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Yajra\DataTables\Facades\DataTables;
@@ -17,15 +18,26 @@ class AppointmentController extends Controller
         abort_unless(Auth::user()->can('appointments.view'), 403);
 
         if ($request->ajax() || $request->wantsJson()) {
-            // Everyone, their centre's, or only the ones they booked: see Appointment::scopeVisibleTo
-            $query = Appointment::with(['patient:id,wife_name,mobile', 'doctor:id,name', 'center:id,name,code', 'canceller:id,name', 'reopenRequester:id,name'])
-                ->select('appointments.*')
-                ->visibleTo(Auth::user())
-                // Only the ones waiting on an admin to approve a reopen.
-                ->when($request->boolean('reopen'), fn ($q) => $q->reopenRequested());
+            $query = $this->listQuery($request)
+                ->with(['patient:id,wife_name,mobile', 'lead:id,name,mobile', 'doctor:id,name', 'center:id,name,code',
+                    'creator:id,name', 'canceller:id,name', 'reopenRequester:id,name']);
 
             return DataTables::of($query)
                 ->addColumn('action', fn($a) => view('appointments._actions', ['appointment' => $a])->render())
+                // Walk-ins booked straight from an enquiry have no patient row yet.
+                ->filterColumn('patient.wife_name', function ($q, $keyword) {
+                    $q->where(fn ($w) => $w->whereHas('patient', fn ($p) => $p->where('wife_name', 'like', "%{$keyword}%"))
+                        ->orWhereHas('lead', fn ($l) => $l->where('name', 'like', "%{$keyword}%")));
+                })
+                ->filterColumn('patient.mobile', function ($q, $keyword) {
+                    $digits = preg_replace('/\D+/', '', $keyword) ?: $keyword;
+                    $q->where(fn ($w) => $w->whereHas('patient', fn ($p) => $p->where('mobile', 'like', "%{$digits}%"))
+                        ->orWhereHas('lead', fn ($l) => $l->where('mobile', 'like', "%{$digits}%")));
+                })
+                ->filterColumn('doctor.name', fn ($q, $k) => $q->whereHas('doctor', fn ($d) => $d->where('name', 'like', "%{$k}%")))
+                ->filterColumn('creator.name', fn ($q, $k) => $q->whereHas('creator', fn ($u) => $u->where('name', 'like', "%{$k}%")))
+                ->orderColumn('creator.name', fn ($q, $dir) => $q->orderBy(User::select('name')->whereColumn('users.id', 'appointments.created_by')->limit(1), $dir))
+                ->orderColumn('doctor.name', fn ($q, $dir) => $q->orderBy(Doctor::select('name')->whereColumn('doctors.id', 'appointments.doctor_id')->limit(1), $dir))
                 ->rawColumns(['action'])
                 ->make(true);
         }
@@ -33,11 +45,53 @@ class AppointmentController extends Controller
         $centers = Center::active()->get();
         $doctors = Doctor::active()->with('center:id,name')->orderBy('name')->get();
 
+        // Agent-wise filter: whoever has booked at least one appointment this user can see.
+        $agents = User::whereIn('id', Appointment::visibleTo(Auth::user())->select('created_by')->whereNotNull('created_by'))
+            ->orderBy('name')->get(['id', 'name']);
+
+        $statuses = ['booked', 'confirmed', 'rescheduled', 'visited', 'no_show', 'cancelled'];
+        $types    = ['consultation', 'follow_up', 'procedure', 'investigation'];
+
         $reopenRequests = Auth::user()->can('reopen_appointments')
             ? Appointment::visibleTo(Auth::user())->reopenRequested()->count()
             : 0;
 
-        return view('appointments.index', compact('centers', 'doctors', 'reopenRequests'));
+        return view('appointments.index', compact('centers', 'doctors', 'agents', 'statuses', 'types', 'reopenRequests'));
+    }
+
+    /**
+     * The appointments this user may see, narrowed by the list filters:
+     * scheduled date range, who booked it (agent), doctor, centre, status, type.
+     */
+    private function listQuery(Request $request)
+    {
+        return Appointment::query()
+            ->select('appointments.*')
+            // Everyone, their centre's, or only the ones they booked: see Appointment::scopeVisibleTo
+            ->visibleTo(Auth::user())
+            // Only the ones waiting on an admin to approve a reopen.
+            ->when($request->boolean('reopen'), fn ($q) => $q->reopenRequested())
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('appointments.scheduled_at', '>=', $request->from))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('appointments.scheduled_at', '<=', $request->to))
+            ->when($request->filled('agent_id'), fn ($q) => $q->where('appointments.created_by', $request->agent_id))
+            ->when($request->filled('doctor_id'), fn ($q) => $q->where('appointments.doctor_id', $request->doctor_id))
+            ->when($request->filled('center_id'), fn ($q) => $q->where('appointments.center_id', $request->center_id))
+            ->when($request->filled('status'), fn ($q) => $q->where('appointments.status', $request->status))
+            ->when($request->filled('type'), fn ($q) => $q->where('appointments.type', $request->type));
+    }
+
+    /** Download every appointment the filters match, as Excel or CSV. */
+    public function export(Request $request)
+    {
+        abort_unless(Auth::user()->can('appointments.view'), 403);
+
+        $format = $request->get('format') === 'csv' ? 'csv' : 'xlsx';
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\AppointmentsExport($this->listQuery($request)),
+            'appointments_' . now()->format('Ymd_His') . '.' . $format,
+            $format === 'csv' ? \Maatwebsite\Excel\Excel::CSV : \Maatwebsite\Excel\Excel::XLSX,
+        );
     }
 
     /**

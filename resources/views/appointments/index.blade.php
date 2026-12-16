@@ -24,6 +24,87 @@
     </div>
 @endif
 
+<!-- Filters -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-2">
+        <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-2">
+                <div class="input-group input-group-sm" title="Appointment date: from">
+                    <span class="input-group-text">From</span>
+                    <input type="date" class="form-control" id="filterFrom">
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <div class="input-group input-group-sm" title="Appointment date: to">
+                    <span class="input-group-text">To</span>
+                    <input type="date" class="form-control" id="filterTo">
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" id="filterAgent" title="Who booked the appointment">
+                    <option value="">All agents (booked by)</option>
+                    @foreach($agents as $u)
+                        <option value="{{ $u->id }}">{{ $u->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" id="filterDoctor">
+                    <option value="">All doctors</option>
+                    @foreach($doctors as $d)
+                        <option value="{{ $d->id }}">Dr. {{ $d->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" id="filterCenter">
+                    <option value="">All centers</option>
+                    @foreach($centers as $c)
+                        <option value="{{ $c->id }}">{{ $c->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" id="filterStatus">
+                    <option value="">All statuses</option>
+                    @foreach($statuses as $st)
+                        <option value="{{ $st }}">{{ Str::of($st)->replace('_', ' ')->ucfirst() }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" id="filterType">
+                    <option value="">All types</option>
+                    @foreach($types as $t)
+                        <option value="{{ $t }}">{{ Str::of($t)->replace('_', ' ')->ucfirst() }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <div class="btn-group btn-group-sm w-100">
+                    <button type="button" class="btn btn-outline-secondary" id="quickToday">Today</button>
+                    <button type="button" class="btn btn-outline-secondary" id="quickWeek">This week</button>
+                    <button type="button" class="btn btn-outline-secondary" id="quickMonth">Month</button>
+                </div>
+            </div>
+            <div class="col-6 col-md-2">
+                <button class="btn btn-outline-secondary btn-sm w-100" id="resetFilters">Reset</button>
+            </div>
+            <div class="col-12 col-md-3 ms-auto">
+                {{-- Every appointment the filters match, not only the page on screen. --}}
+                <div class="btn-group btn-group-sm w-100">
+                    <a href="#" class="btn btn-outline-success" id="downloadAllXlsx" title="Download all appointments matching the filters as Excel">
+                        <i class="bi bi-file-earmark-spreadsheet me-1"></i>Download all (Excel)
+                    </a>
+                    <a href="#" class="btn btn-outline-success" id="downloadAllCsv" title="Download all appointments matching the filters as CSV">
+                        <i class="bi bi-filetype-csv me-1"></i>CSV
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="card border-0 shadow-sm">
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -33,7 +114,7 @@
                         {{-- Secondary columns are hidden on phones so the table fits the screen. --}}
                         <th>Patient</th><th class="d-none d-md-table-cell">Mobile</th><th>Doctor</th>
                         <th>Date</th><th class="d-none d-md-table-cell">Slot</th><th class="d-none d-lg-table-cell">Type</th>
-                        <th>Status</th><th class="d-none d-lg-table-cell">Center</th><th width="120">Actions</th>
+                        <th>Status</th><th class="d-none d-lg-table-cell">Center</th><th class="d-none d-lg-table-cell">Booked by</th><th width="120">Actions</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -170,16 +251,30 @@ $('#toggleReopenFilter').on('click', function () {
     table.ajax.reload();
 });
 
+const filterInputs = '#filterFrom,#filterTo,#filterAgent,#filterDoctor,#filterCenter,#filterStatus,#filterType';
+function currentFilters() {
+    return {
+        from:      $('#filterFrom').val(),
+        to:        $('#filterTo').val(),
+        agent_id:  $('#filterAgent').val(),
+        doctor_id: $('#filterDoctor').val(),
+        center_id: $('#filterCenter').val(),
+        status:    $('#filterStatus').val(),
+        type:      $('#filterType').val(),
+    };
+}
+
 const table = $('#appointmentTable').DataTable({
     processing: true, serverSide: true,
     order: [[3, 'desc']],   // Scheduled, newest first
     ajax: {
         url: '{{ route("appointments.index") }}',
-        data: d => { if (reopenOnly) d.reopen = 1; },
+        data: d => { Object.assign(d, currentFilters()); if (reopenOnly) d.reopen = 1; },
     },
     columns: [
-        { data: 'patient.wife_name', defaultContent: '—' },
-        { data: 'patient.mobile', defaultContent: '—', className: 'd-none d-md-table-cell' },
+        // Walk-ins booked straight from an enquiry have no patient row yet; show the enquiry.
+        { data: 'patient.wife_name', defaultContent: '—', render: (d, t, row) => d || (row.lead && row.lead.name) || '—' },
+        { data: 'patient.mobile', defaultContent: '—', className: 'd-none d-md-table-cell', render: (d, t, row) => d || (row.lead && row.lead.mobile) || '—' },
         { data: 'doctor.name', defaultContent: '—', render: d => d ? 'Dr. ' + d : '—' },
         // On phones the slot column is hidden, so the time rides with the date.
         { data: 'scheduled_at', render: d => FUI.date(d) + '<span class="d-md-none d-block small text-muted">' + FUI.time(d) + '</span>' },
@@ -190,13 +285,42 @@ const table = $('#appointmentTable').DataTable({
             return `<span class="badge bg-${c[d]||'secondary'}">${d}</span>`;
         }},
         { data: 'center.code', defaultContent: '—', className: 'd-none d-lg-table-cell' },
+        { data: 'creator.name', defaultContent: '—', className: 'd-none d-lg-table-cell' },
         { data: 'action', orderable: false, searchable: false }
     ],
-    buttons: [{ extend: 'csv', className: 'btn btn-sm btn-outline-secondary' }],
+    // Export lives in the filter bar (Download all): the whole filtered list, not just this page.
+    buttons: [],
     language: { emptyTable: FUI.emptyState('bi-calendar-check', 'No appointments', 'Book one from a lead or patient record.') }
 });
 
 window.appointmentTable = table;
+
+$(filterInputs).on('change', () => table.ajax.reload());
+$('#resetFilters').on('click', () => { $(filterInputs).val(''); table.ajax.reload(); });
+
+// Quick ranges set the From/To dates.
+const iso = d => d.toISOString().slice(0, 10);
+function setRange(from, to) { $('#filterFrom').val(iso(from)); $('#filterTo').val(iso(to)); table.ajax.reload(); }
+$('#quickToday').on('click', () => { const d = new Date(); setRange(d, d); });
+$('#quickWeek').on('click', () => {
+    const d = new Date(), day = (d.getDay() + 6) % 7;          // Monday = 0
+    const from = new Date(d); from.setDate(d.getDate() - day);
+    const to = new Date(from); to.setDate(from.getDate() + 6);
+    setRange(from, to);
+});
+$('#quickMonth').on('click', () => {
+    const d = new Date();
+    setRange(new Date(d.getFullYear(), d.getMonth(), 1), new Date(d.getFullYear(), d.getMonth() + 1, 0));
+});
+
+// Download all: the server applies the same filters and returns every matching appointment.
+function exportUrl(format) {
+    const p = new URLSearchParams({ format, ...currentFilters() });
+    if (reopenOnly) p.set('reopen', '1');
+    return '{{ route("appointments.export") }}?' + p.toString();
+}
+$('#downloadAllXlsx').on('click', function (e) { e.preventDefault(); window.location = exportUrl('xlsx'); });
+$('#downloadAllCsv').on('click', function (e) { e.preventDefault(); window.location = exportUrl('csv'); });
 
 $('#saveAppointment').on('click', function() {
     $.post('{{ route("appointments.store") }}', {

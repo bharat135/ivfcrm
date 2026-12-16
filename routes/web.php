@@ -51,6 +51,7 @@ Route::middleware(['auth', 'single.device'])->group(function () {
         Route::post('/', [LeadController::class, 'store'])->middleware('can:leads.create')->name('store');
         // Static paths before the {lead} wildcard, or it swallows them.
         Route::get('/quick-search', [LeadController::class, 'quickSearch'])->name('quick_search');
+        Route::get('/export', [LeadController::class, 'export'])->name('export');
         Route::post('/for-number', [LeadController::class, 'forNumber'])->name('for_number');
         Route::get('/assigned-tray', [LeadController::class, 'assignedTray'])->name('assigned_tray');
         Route::get('/{lead}', [LeadController::class, 'show'])->whereNumber('lead')->name('show');
@@ -96,6 +97,7 @@ Route::middleware(['auth', 'single.device'])->group(function () {
         Route::get('/', [AppointmentController::class, 'index'])->name('index');
         Route::post('/', [AppointmentController::class, 'store'])->name('store');
         Route::get('/people', [AppointmentController::class, 'people'])->name('people');
+        Route::get('/export', [AppointmentController::class, 'export'])->name('export');
         Route::put('/{appointment}', [AppointmentController::class, 'update'])->name('update');
         Route::post('/{appointment}/reopen', [AppointmentController::class, 'reopen'])->name('reopen');
         Route::post('/{appointment}/reopen/decline', [AppointmentController::class, 'declineReopen'])->name('reopen.decline');

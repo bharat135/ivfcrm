@@ -243,6 +243,9 @@ class LeadController extends Controller
     private function applyListFilters($query, Request $request): void
     {
         $query
+            // Added-on date range, inclusive of both days.
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('leads.created_at', '>=', $request->from))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('leads.created_at', '<=', $request->to))
             ->when($request->filled('channel'), fn ($q) => $q->where('channel', $request->channel))
             ->when($request->filled('source_id'), fn ($q) => $q->where('lead_source_id', $request->source_id))
             ->when($request->filled('stage_id'), fn ($q) => $q->where('stage_id', $request->stage_id))
@@ -260,6 +263,39 @@ class LeadController extends Controller
                     default                      => $q->where('disposition_id', (int) $value),
                 };
             });
+    }
+
+    /**
+     * Download every enquiry the list filters match (not only the page on
+     * screen), including the last remark. `search` is the table's search box.
+     */
+    public function export(Request $request)
+    {
+        $query = $this->repo->queryForUser(Auth::user());
+        $this->applyListFilters($query, $request);
+
+        if ($request->filled('search')) {
+            $term   = trim((string) $request->search);
+            $digits = preg_replace('/\D+/', '', $term);
+            $needle = $digits !== '' ? \App\Support\PhoneNumber::indian($digits) : null;
+
+            $query->where(function ($w) use ($term, $needle) {
+                $w->where('leads.name', 'like', "%{$term}%")
+                  ->orWhere('leads.email', 'like', "%{$term}%")
+                  ->orWhere('leads.remark', 'like', "%{$term}%");
+                if ($needle) {
+                    $w->orWhere('leads.mobile', 'like', "%{$needle}%")->orWhere('leads.alt_mobile', 'like', "%{$needle}%");
+                }
+            });
+        }
+
+        $format = $request->get('format') === 'csv' ? 'csv' : 'xlsx';
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\LeadsExport($query),
+            'enquiries_' . now()->format('Ymd_His') . '.' . $format,
+            $format === 'csv' ? \Maatwebsite\Excel\Excel::CSV : \Maatwebsite\Excel\Excel::XLSX,
+        );
     }
 
     /**

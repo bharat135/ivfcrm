@@ -55,9 +55,21 @@ class ReportController extends Controller
             ])
             ->get();
 
+        if ($request->get('export') === 'csv') {
+            $rows = $data->map(fn ($row) => [
+                'Telecaller'          => $row->name,
+                'Total leads'         => $row->total_leads,
+                'Total calls'         => $row->total_calls,
+                'Connected'           => $row->connected_calls,
+                'Connection rate (%)' => $row->total_calls > 0 ? round($row->connected_calls / $row->total_calls * 100) : 0,
+            ]);
+
+            return $this->exportRows($rows, "telecaller_report_{$from}_to_{$to}");
+        }
+
         $centers = Center::active()->get();
 
-        return view('reports.telecaller', compact('data', 'from', 'to', 'centers'));
+        return view('reports.telecaller', compact('data', 'to', 'from', 'centers', 'centerId'));
     }
 
     public function sourceReport(Request $request)
@@ -77,6 +89,27 @@ class ReportController extends Controller
         $centers = Center::active()->get();
 
         return view('reports.source', compact('data', 'from', 'to', 'centers'));
+    }
+
+    /** CSV from an array-of-arrays collection whose keys are the column headings. */
+    private function exportRows($rows, string $filename)
+    {
+        $headers = [
+            'Content-Type'        => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename={$filename}.csv",
+        ];
+
+        return response()->stream(function () use ($rows) {
+            $file = fopen('php://output', 'w');
+            fwrite($file, "\xEF\xBB\xBF"); // BOM so Excel reads UTF-8 names correctly
+            if ($rows->isNotEmpty()) {
+                fputcsv($file, array_keys($rows->first()));
+                foreach ($rows as $row) {
+                    fputcsv($file, array_values($row));
+                }
+            }
+            fclose($file);
+        }, 200, $headers);
     }
 
     private function exportCsv($collection, string $filename)

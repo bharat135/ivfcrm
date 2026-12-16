@@ -9,6 +9,9 @@
 @section('content')
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h5 class="fw-bold mb-0">Telecaller Performance Report</h5>
+    <a href="{{ request()->fullUrlWithQuery(['export' => 'csv', 'from' => $from, 'to' => $to]) }}" class="btn btn-outline-success btn-sm">
+        <i class="bi bi-filetype-csv me-1"></i>Export CSV
+    </a>
 </div>
 
 <div class="card border-0 shadow-sm mb-3">
@@ -27,7 +30,7 @@
                 <select name="center_id" class="form-select form-select-sm">
                     <option value="">All Centers</option>
                     @foreach($centers as $c)
-                        <option value="{{ $c->id }}">{{ $c->name }}</option>
+                        <option value="{{ $c->id }}" @selected((string) $centerId === (string) $c->id)>{{ $c->name }}</option>
                     @endforeach
                 </select>
             </div>

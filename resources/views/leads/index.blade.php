@@ -34,6 +34,18 @@
     <div class="card-body py-2">
         <div class="row g-2 align-items-end">
             <div class="col-md-2">
+                <div class="input-group input-group-sm" title="Added on: from">
+                    <span class="input-group-text">From</span>
+                    <input type="date" class="form-control" id="filterFrom">
+                </div>
+            </div>
+            <div class="col-md-2">
+                <div class="input-group input-group-sm" title="Added on: to">
+                    <span class="input-group-text">To</span>
+                    <input type="date" class="form-control" id="filterTo">
+                </div>
+            </div>
+            <div class="col-md-2">
                 <select class="form-select form-select-sm" id="filterChannel">
                     <option value="">All channels</option>
                     @foreach($channels as $key => $label)
@@ -95,8 +107,19 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-md-1">
+            <div class="col-md-2">
                 <button class="btn btn-outline-secondary btn-sm w-100" id="resetFilters">Reset</button>
+            </div>
+            <div class="col-md-3 ms-auto">
+                {{-- Every enquiry the filters match, remark included; not only the page on screen. --}}
+                <div class="btn-group btn-group-sm w-100">
+                    <a href="#" class="btn btn-outline-success" id="downloadAllXlsx" title="Download all enquiries matching the filters as Excel">
+                        <i class="bi bi-file-earmark-spreadsheet me-1"></i>Download all (Excel)
+                    </a>
+                    <a href="#" class="btn btn-outline-success" id="downloadAllCsv" title="Download all enquiries matching the filters as CSV">
+                        <i class="bi bi-filetype-csv me-1"></i>CSV
+                    </a>
+                </div>
             </div>
         </div>
     </div>
@@ -180,6 +203,8 @@ const leadsTable = $('#leadsTable').DataTable({
     ajax: {
         url: '{{ route("leads.index") }}',
         data: function(d) {
+            d.from        = $('#filterFrom').val();
+            d.to          = $('#filterTo').val();
             d.channel     = $('#filterChannel').val();
             d.source_id   = $('#filterSource').val();
             d.stage_id    = $('#filterStage').val();
@@ -216,10 +241,8 @@ const leadsTable = $('#leadsTable').DataTable({
         { data: 'created_at', render: d => d ? FUI.dateTime(d) : '—' },
         { data: 'action', orderable: false, searchable: false },
     ],
-    buttons: [
-        { extend: 'csv', text: '<i class="bi bi-download"></i>CSV', titleAttr: 'Export the current page as CSV', title: 'Leads' },
-        { extend: 'excel', text: '<i class="bi bi-file-earmark-spreadsheet"></i>Excel', titleAttr: 'Export the current page as Excel', title: 'Leads' },
-    ],
+    // Export lives in the filter bar (Download all): the whole filtered list, not just this page.
+    buttons: [],
     language: {
         emptyTable: FUI.emptyState('bi-people', 'No leads yet', 'Leads appear here as they arrive from your campaigns and forms.'),
     },
@@ -229,11 +252,33 @@ const leadsTable = $('#leadsTable').DataTable({
 });
 
 // Reload on filter change
-$('#filterChannel,#filterSource,#filterStage,#filterCenter,#filterStatus,#filterAssigned,#filterDisposition').on('change', () => leadsTable.ajax.reload());
+const filterInputs = '#filterFrom,#filterTo,#filterChannel,#filterSource,#filterStage,#filterCenter,#filterStatus,#filterAssigned,#filterDisposition';
+$(filterInputs).on('change', () => leadsTable.ajax.reload());
 $('#resetFilters').on('click', function() {
-    $('#filterChannel,#filterSource,#filterStage,#filterCenter,#filterStatus,#filterAssigned,#filterDisposition').val('');
+    $(filterInputs).val('');
     leadsTable.ajax.reload();
 });
+
+// Download all: the server applies the same filters (and the search box) and
+// returns every matching enquiry, with the last remark.
+function exportUrl(format) {
+    const p = new URLSearchParams({
+        format,
+        from:        $('#filterFrom').val(),
+        to:          $('#filterTo').val(),
+        channel:     $('#filterChannel').val(),
+        source_id:   $('#filterSource').val(),
+        stage_id:    $('#filterStage').val(),
+        center_id:   $('#filterCenter').val(),
+        status:      $('#filterStatus').val(),
+        assigned_to: $('#filterAssigned').val(),
+        disposition: $('#filterDisposition').val(),
+        search:      leadsTable.search() || '',
+    });
+    return '{{ route("leads.export") }}?' + p.toString();
+}
+$('#downloadAllXlsx').on('click', function (e) { e.preventDefault(); window.location = exportUrl('xlsx'); });
+$('#downloadAllCsv').on('click', function (e) { e.preventDefault(); window.location = exportUrl('csv'); });
 
 // Select all
 $('#selectAll').on('change', function() {
