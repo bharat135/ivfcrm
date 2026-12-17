@@ -219,4 +219,15 @@ class User extends Authenticatable
                 ->whereDate('agent_leaves.ends_on', '>=', $day);
         });
     }
+
+    /**
+     * May see, listen to and monitor every agent's calls (not only their own).
+     * Granted by the view_all_calls permission (Settings → Roles) or one of the
+     * built-in supervisor roles.
+     */
+    public function supervisesCalls(): bool
+    {
+        return $this->can('view_all_calls')
+            || $this->hasRole(['Super Admin', 'Admin', 'Management', 'Marketing Head', 'Center Manager', 'Call Quality Analyst']);
+    }
 }

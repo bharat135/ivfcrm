@@ -36,10 +36,12 @@ class RolesAndPermissionsSeeder extends Seeder
 
         // Extra cross-cutting permissions
         // view_mobile_numbers: every role except Telecaller sees full numbers.
+        // view_all_calls: see, listen to and monitor every agent's calls, not only your own
+        // (for Team Leads etc.). Outside call_logs.* so Telecallers do not get it.
         // reopen_appointments: put an appointment closed by mistake back to booked, and
         // approve the requests other users send. Outside appointments.* on purpose,
         // so the wildcard does not hand it to every role that manages appointments.
-        foreach (['reassign_leads', 'view_all_leads', 'view_own_leads', 'bulk_actions', 'access_api', 'view_mobile_numbers', 'reopen_appointments'] as $perm) {
+        foreach (['reassign_leads', 'view_all_leads', 'view_own_leads', 'bulk_actions', 'access_api', 'view_mobile_numbers', 'reopen_appointments', 'view_all_calls'] as $perm) {
             Permission::firstOrCreate(['name' => $perm]);
         }
 
@@ -51,6 +53,7 @@ class RolesAndPermissionsSeeder extends Seeder
         $roleDefinitions = [
             'Super Admin' => ['*'], // assigned programmatically
             'Admin' => [
+                'view_all_calls',
                 'leads.*', 'patients.*', 'appointments.*', 'followups.*', 'call_logs.*',
                 'campaigns.*', 'lead_sources.*', 'doctors.*', 'centers.*', 'users.*',
                 'roles.*', 'dispositions.*', 'pipeline_stages.*', 'assignment_rules.*',
@@ -60,6 +63,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_all_leads', 'reassign_leads', 'bulk_actions', 'access_api', 'reopen_appointments',
             ],
             'Management' => [
+                'view_all_calls',
                 'leaves.*', 'view_mobile_numbers',
                 'leads.*', 'patients.*', 'appointments.*', 'followups.*', 'call_logs.*',
                 'campaigns.*', 'lead_sources.*', 'doctors.*', 'centers.*', 'users.*',
@@ -70,6 +74,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_all_leads', 'reassign_leads', 'bulk_actions', 'reopen_appointments',
             ],
             'Marketing Head' => [
+                'view_all_calls',
                 'leaves.view', 'view_mobile_numbers',
                 'leads.view', 'leads.create', 'leads.edit', 'leads.export', 'assignment_rules.*',
                 'campaigns.*', 'lead_sources.*', 'reports.view', 'reports.export',
@@ -89,6 +94,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'view_all_leads',
             ],
             'Center Manager' => [
+                'view_all_calls',
                 'leaves.*', 'view_mobile_numbers',
                 'leads.*', 'patients.*', 'followups.*', 'call_logs.*',
                 'appointments.view', 'appointments.create', 'appointments.edit', 'appointments.delete',
@@ -129,6 +135,7 @@ class RolesAndPermissionsSeeder extends Seeder
             // Everything a Telecaller has, plus the audit extras of the role:
             // every lead, every call and every appointment across centres.
             'Call Quality Analyst' => [
+                'view_all_calls',
                 'leaves.view',
                 'leads.view', 'leads.create', 'leads.edit', 'patients.view', 'patients.edit', 'followups.*', 'call_logs.*',
                 'appointments.view', 'appointments.create', 'appointments.view_all',

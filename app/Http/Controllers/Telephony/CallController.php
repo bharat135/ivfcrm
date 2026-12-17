@@ -65,7 +65,7 @@ class CallController extends Controller
             'agents'      => User::where('is_active', true)
                 ->where(fn ($q) => $usesTata ? $q->whereNotNull('tata_agent_number') : $q->whereHas('sipExtension'))
                 ->orderBy('name')->get(['id', 'name']),
-            'isSupervisor'=> $user->hasRole(['Super Admin', 'Admin', 'Management', 'Center Manager', 'Call Quality Analyst']),
+            'isSupervisor'=> $user->supervisesCalls(),
         ]);
     }
 
@@ -355,7 +355,7 @@ class CallController extends Controller
     public function monitor(Request $request, CallLog $call): JsonResponse
     {
         abort_unless(
-            $request->user()->hasRole(['Super Admin', 'Admin', 'Management', 'Center Manager', 'Call Quality Analyst']),
+            $request->user()->supervisesCalls(),
             403,
         );
 
@@ -542,7 +542,7 @@ class CallController extends Controller
     public function board(Request $request): JsonResponse
     {
         abort_unless(
-            $request->user()->hasRole(['Super Admin', 'Admin', 'Management', 'Center Manager', 'Call Quality Analyst']),
+            $request->user()->supervisesCalls(),
             403,
         );
 
@@ -768,10 +768,10 @@ class CallController extends Controller
             return;
         }
 
-        $roles = $allowSupervisor
-            ? ['Super Admin', 'Admin', 'Management', 'Center Manager', 'Call Quality Analyst']
-            : ['Super Admin', 'Admin', 'Management', 'Center Manager'];
+        $allowed = $allowSupervisor
+            ? $user->supervisesCalls()
+            : $user->hasRole(['Super Admin', 'Admin', 'Management', 'Center Manager']);
 
-        abort_unless($user->hasRole($roles), 403, 'This call belongs to another agent.');
+        abort_unless($allowed, 403, 'This call belongs to another agent.');
     }
 }

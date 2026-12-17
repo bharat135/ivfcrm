@@ -187,7 +187,7 @@ class CallLog extends Model
      */
     public function scopeMissedVisibleTo($query, User $user)
     {
-        if ($user->hasRole(['Super Admin', 'Admin', 'Management', 'Marketing Head', 'Center Manager', 'Call Quality Analyst'])) {
+        if ($user->supervisesCalls()) {
             return $query;
         }
 
@@ -209,7 +209,7 @@ class CallLog extends Model
      */
     public function scopeVisibleTo($query, User $user)
     {
-        if ($user->hasRole(['Super Admin', 'Admin', 'Management', 'Marketing Head', 'Center Manager', 'Call Quality Analyst'])) {
+        if ($user->supervisesCalls()) {
             return $query;
         }
 
