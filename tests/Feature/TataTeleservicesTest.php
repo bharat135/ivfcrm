@@ -318,16 +318,17 @@ class TataTeleservicesTest extends TestCase
     // ---------------------------------------------------------------- Broadcasts
     public function test_creating_a_broadcast_snapshots_the_segment_and_dedupes_and_calls_smartflo(): void
     {
+        // leads.mobile is unique, so a segment can no longer hold one number
+        // twice; the snapshot's own de-duplication is a backstop.
         $ids = [];
-        foreach (['9800000001', '9800000002', '9800000002', '9800000003'] as $m) {
+        foreach (['9800000001', '9800000002', '9800000003'] as $m) {
             $ids[] = Lead::create(['name' => 'BC ' . $m, 'mobile' => $m, 'status' => 'new'])->id;
         }
         $filters = ['lead_ids' => $ids];
 
         $service = app(\App\Services\Telephony\Tata\TataBroadcastService::class);
 
-        // Four rows, three unique mobiles.
-        $this->assertSame(4, $service->previewCount($filters));
+        $this->assertSame(3, $service->previewCount($filters));
 
         Http::fake([
             self::API . '/v1/broadcast/list'    => fn () => Http::response(['success' => true, 'id' => 'LIST9']),
@@ -340,7 +341,6 @@ class TataTeleservicesTest extends TestCase
             'start_at' => now()->addHour()->toDateTimeString(), 'end_at' => now()->addHours(5)->toDateTimeString(),
         ], $filters, $this->admin);
 
-        // The snapshot collapses the duplicate mobile to three lead rows.
         $this->assertSame(3, $broadcast->lead_count);
         $this->assertSame(3, $broadcast->leads()->count());
         $this->assertSame('created', $broadcast->status);

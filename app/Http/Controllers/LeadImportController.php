@@ -275,7 +275,8 @@ class LeadImportController extends Controller
                 );
 
                 if ($ok) {
-                    $existing = Lead::where('dedup_hash', PhoneNumber::dedupHash($leadData['mobile']))->first();
+                    // Deleted leads hold their number too (`leads.mobile` is unique).
+                    $existing = Lead::withTrashed()->where('dedup_hash', PhoneNumber::dedupHash($leadData['mobile']))->first();
 
                     if ($existing) {
                         if (($opts['on_duplicate'] ?? 'skip') === 'update') {

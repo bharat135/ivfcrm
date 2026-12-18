@@ -10,6 +10,7 @@ use App\Repositories\LeadRepository;
 use App\Support\AcquisitionChannel;
 use App\Support\PatientJourney;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class LeadService
@@ -22,14 +23,38 @@ class LeadService
 
     public function create(array $data, bool $autoAssign = true): Lead
     {
+        // The duplicate check below is read-then-insert, so two intakes of the
+        // same person at the same moment (a webhook redelivery, a lead-form
+        // webhook racing the backstop poll) would both find nothing and both
+        // insert. Intake is serialised per phone number, else per provider id.
+        $key = \App\Support\PhoneNumber::dedupHash($data['mobile'] ?? null)
+            ?? (! empty($data['external_lead_id']) ? sha1((string) $data['external_lead_id']) : null);
+
+        if (! $key) {
+            return $this->createUnlocked($data, $autoAssign);
+        }
+
+        return Cache::lock('lead-intake:' . $key, 30)
+            ->block(20, fn () => $this->createUnlocked($data, $autoAssign));
+    }
+
+    private function createUnlocked(array $data, bool $autoAssign): Lead
+    {
         return DB::transaction(function () use ($data, $autoAssign) {
             $duplicates = $this->repo->findDuplicates($data);
 
             $data['channel'] = $data['channel'] ?? $this->resolveChannel($data);
 
             if ($duplicates->isNotEmpty()) {
+                $returning = $duplicates->first();
+                if ($returning->trashed()) {
+                    $returning->restore();
+                    $this->logActivity($returning, 'system', 'Lead Restored', 'This deleted lead enquired again via ' . ($data['source_name'] ?? 'system') . '.');
+                }
+
+                // A second row is never an option: `leads.mobile` is unique.
                 $strategy = config('crm.dedup_strategy', 'ignore');
-                if ($strategy === 'ignore') {
+                if ($strategy !== 'merge') {
                     // Even an ignored duplicate must own a patient file — the
                     // record may predate unification or have lost its link.
                     $existing = $duplicates->first();

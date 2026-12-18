@@ -68,6 +68,13 @@ class Lead extends Model
                 $lead->channel = AcquisitionChannel::detect($lead->toArray());
             }
         });
+
+        // An edited number must be found by the duplicate check under its new value.
+        static::updating(function (Lead $lead) {
+            if ($lead->isDirty('mobile')) {
+                $lead->dedup_hash = PhoneNumber::dedupHash($lead->mobile);
+            }
+        });
     }
 
     // Relationships

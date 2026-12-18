@@ -22,9 +22,17 @@ class StoreLeadRequest extends FormRequest
 
     public function rules(): array
     {
+        $editing = $this->isMethod('PUT') || $this->isMethod('PATCH');
+        $lead    = $this->route('lead');
+
         return [
             'name'           => ['nullable', 'string', 'max:191'],
-            'mobile'         => [$this->isMethod('PUT') || $this->isMethod('PATCH') ? 'sometimes' : 'required', 'string', 'max:20', new \App\Rules\IndianMobile()],
+            // A new enquiry for a known number is folded into that lead by
+            // LeadService, so only an edit can clash with another lead.
+            'mobile'         => array_merge(
+                [$editing ? 'sometimes' : 'required', 'string', 'max:20', new \App\Rules\IndianMobile()],
+                $editing ? [new \App\Rules\UniqueLeadMobile($lead instanceof \App\Models\Lead ? $lead->id : (is_numeric($lead) ? (int) $lead : null))] : [],
+            ),
             'alt_mobile'     => ['nullable', 'string', 'max:20', new \App\Rules\IndianMobile()],
             'email'          => ['nullable', 'email', 'max:191'],
             'gender'         => ['nullable', 'in:male,female,other'],

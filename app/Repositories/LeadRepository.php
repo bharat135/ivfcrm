@@ -46,11 +46,13 @@ class LeadRepository extends BaseRepository
             return collect();
         }
 
-        return $query->where(function ($q) use ($conditions) {
+        // Deleted leads count too: `leads.mobile` is unique across them, so a
+        // returning number has to come back to its old record. Live ones first.
+        return $query->withTrashed()->where(function ($q) use ($conditions) {
             foreach ($conditions as [$col, $val]) {
                 $q->orWhere($col, $val);
             }
-        })->get();
+        })->orderByRaw('deleted_at IS NOT NULL')->orderBy('id')->get();
     }
 
     public function getPendingFollowUps(int $userId): Builder

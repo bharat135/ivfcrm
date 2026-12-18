@@ -521,6 +521,29 @@ class MetaWhatsAppIntegrationTest extends TestCase
         $this->assertSame('processed', \App\Models\WebhookEvent::where('source', '1automations')->latest('id')->value('status'));
     }
 
+    public function test_a_redelivered_click_to_whatsapp_message_opens_one_enquiry(): void
+    {
+        $account = $this->saveProvider();
+
+        $payload = [
+            'contacts' => [['profile' => ['name' => 'Twice Sent'], 'wa_id' => '918888400011']],
+            'messages' => [[
+                'from' => '918888400011', 'id' => 'wamid.TWICE1', 'timestamp' => (string) now()->timestamp,
+                'type' => 'text', 'text' => ['body' => 'Hi'],
+                'referral' => ['source_type' => 'ad', 'source_id' => '120200000001', 'ctwa_clid' => 'CLID-TWICE'],
+            ]],
+        ];
+
+        // The provider delivers the same message twice.
+        $this->postJson('/api/webhooks/whatsapp-provider/' . $account->credentials['webhook_token'], $payload)->assertOk();
+        $this->postJson('/api/webhooks/whatsapp-provider/' . $account->credentials['webhook_token'], $payload)->assertOk();
+
+        $this->assertSame(1, Conversation::where('contact_identifier', '918888400011')->count());
+        $this->assertSame(1, \App\Models\Lead::where('mobile', 'like', '%8888400011')->count());
+        $this->assertSame(1, \App\Models\Patient::where('mobile', 'like', '%8888400011')->count());
+        $this->assertSame(1, \App\Models\Message::where('provider_message_id', 'wamid.TWICE1')->count());
+    }
+
     public function test_an_inbound_message_on_the_provider_moves_an_old_meta_thread_to_it(): void
     {
         $meta = ChannelAccount::create([

@@ -9,6 +9,8 @@ use App\Models\Message;
 use App\Models\MessageAttachment;
 use App\Models\WebhookEvent;
 use App\Services\Chat\ConversationService;
+use App\Support\PhoneNumber;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -131,6 +133,23 @@ class MetaWebhookProcessor
             return;
         }
 
+        // Providers deliver the same message more than once, sometimes in the
+        // same second on parallel requests. Unserialised, each copy found no
+        // thread and no lead and opened its own conversation, enquiry and
+        // patient file. One sender is handled at a time, and a message that
+        // is already stored is not processed again.
+        Cache::lock('whatsapp-inbound:' . (PhoneNumber::dedupHash($from) ?? $from), 30)
+            ->block(20, function () use ($message, $names, $account, $from) {
+                if (! empty($message['id']) && Message::where('provider_message_id', $message['id'])->exists()) {
+                    return;
+                }
+
+                $this->storeInboundLocked($message, $names, $account, $from);
+            });
+    }
+
+    private function storeInboundLocked(array $message, array $names, ?ChannelAccount $account, string $from): void
+    {
         $conversation = $this->conversations->resolve(
             phone: $from,
             channel: 'whatsapp',

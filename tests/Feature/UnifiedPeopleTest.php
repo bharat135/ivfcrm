@@ -81,8 +81,11 @@ class UnifiedPeopleTest extends TestCase
         $first = Lead::create(['name' => 'First', 'mobile' => $mobile]);
         $one   = $linker->ensureFor($first);
 
-        $second = Lead::create(['name' => 'Second', 'mobile' => $mobile]);
-        $two    = $linker->ensureFor($second);
+        // A second lead for the number cannot exist (leads.mobile is unique),
+        // so the lead loses its link instead: relinking must find the file by
+        // number rather than open another one.
+        $first->forceFill(['patient_id' => null])->saveQuietly();
+        $two = $linker->ensureFor($first->fresh());
 
         $this->assertSame($one->id, $two->id, 'A second enquiry opened a duplicate patient file.');
     }
