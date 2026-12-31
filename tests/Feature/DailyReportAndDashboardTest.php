@@ -115,10 +115,10 @@ class DailyReportAndDashboardTest extends TestCase
         });
     }
 
-    public function test_the_default_recipients_are_the_four_management_addresses(): void
+    public function test_the_default_recipients_are_the_two_management_addresses(): void
     {
         $this->assertSame(
-            ['clinical.operations@prevoirivf.com', 'CEO@prevoirivf.com', 'CCO@prevoirivf.com', 'crm.qaqc@prevoirivf.com'],
+            ['clinical.operations@prevoirivf.com', 'crm.qaqc@prevoirivf.com'],
             config('reports.daily.recipients')
         );
     }
@@ -162,6 +162,38 @@ class DailyReportAndDashboardTest extends TestCase
 
         $this->actingAs($admin)->get(route('dashboard'))
             ->assertSee('id="navScheduledAppointments">2<', false);
+    }
+
+    public function test_a_visit_by_an_older_lead_counts_on_the_day_it_happens_and_moves_the_stage(): void
+    {
+        \Illuminate\Support\Facades\Cache::flush();
+
+        $center = Center::active()->first();
+        $agent  = $this->telecaller($center->id);
+        $admin  = User::factory()->create(['is_active' => true]);
+        $admin->assignRole('Super Admin');
+
+        // Enquired six weeks ago, booked and seen today.
+        $lead = $this->lead($agent);
+        $lead->forceFill(['created_at' => now()->subWeeks(6)])->saveQuietly();
+        $appointment = $this->appointment($agent, $lead, $center, 'booked', now()->setTime(12, 0));
+
+        $this->actingAs($admin)->putJson(route('appointments.update', $appointment), ['status' => 'visited'])->assertOk();
+
+        $this->assertSame(
+            PipelineStage::where('slug', 'consultation-visited')->value('id'),
+            $lead->fresh()->stage_id
+        );
+
+        $today = ['from' => today()->toDateString(), 'to' => today()->toDateString(), 'assigned_to' => $agent->id];
+        $kpis  = collect($this->actingAs($admin)->getJson(route('dashboard.summary', $today))->assertOk()->json('kpis'))->keyBy('key');
+        $this->assertSame(0, $kpis['leads']['value']);
+        $this->assertSame(1, $kpis['abook']['value']);
+        $this->assertSame(1, $kpis['avisited']['value']);
+
+        // The number opens the visit itself.
+        $rows = $this->actingAs($admin)->getJson(route('dashboard.records', $today + ['ms' => 'avisited']))->assertOk()->json('rows');
+        $this->assertSame([$lead->id], array_column($rows, 'id'));
     }
 
     public function test_visit_dispositions_need_no_next_follow_up_time(): void

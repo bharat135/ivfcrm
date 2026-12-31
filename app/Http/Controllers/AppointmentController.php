@@ -220,6 +220,16 @@ class AppointmentController extends Controller
             if ($patient && ! $appointment->patient_id) {
                 $appointment->forceFill(['patient_id' => $patient->id])->saveQuietly();
             }
+
+            // The lead moves on to Consultation Visited, unless it is already further along (or lost).
+            $visitedStage = \App\Models\PipelineStage::where('slug', 'consultation-visited')->first();
+            $lead = $appointment->lead ?: $appointment->patient?->lead;
+            if ($visitedStage && $lead) {
+                $current = $lead->stage_id ? \App\Models\PipelineStage::whereKey($lead->stage_id)->value('sort_order') : null;
+                if ($current === null || $current < $visitedStage->sort_order) {
+                    Lead::whereKey($lead->id)->update(['stage_id' => $visitedStage->id]);
+                }
+            }
         }
 
         if ($appointment->wasChanged('scheduled_at')) {

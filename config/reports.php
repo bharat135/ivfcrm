@@ -16,7 +16,7 @@ return [
     'daily' => [
         'recipients' => array_values(array_filter(array_map('trim', explode(',', env(
             'DAILY_REPORT_RECIPIENTS',
-            'clinical.operations@prevoirivf.com,CEO@prevoirivf.com,CCO@prevoirivf.com,crm.qaqc@prevoirivf.com'
+            'clinical.operations@prevoirivf.com,crm.qaqc@prevoirivf.com'
         ))))),
         'send_at' => env('DAILY_REPORT_SEND_AT', '20:00'),
     ],

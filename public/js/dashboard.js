@@ -131,7 +131,10 @@
     const hidden = id => !!(S.hide[S.tab] && S.hide[S.tab][id]);
     function cc(id, w) {
         const def = CARDS[id];
-        return Object.assign({ type: def.types[0], ms: (def.ms || [])[0], dim: (def.dims || [])[0], on: def.on || [], gran: 'auto', sub: '', mode: 'top', w: w }, S.cfg[id] || {});
+        const c = Object.assign({ type: def.types[0], ms: (def.ms || [])[0], dim: (def.dims || [])[0], on: def.on || [], gran: 'auto', sub: '', mode: 'top', w: w }, S.cfg[id] || {});
+        // The trend's visits line used to be keyed "visited"; saved layouts keep it switched on.
+        if (id === 'trend' && c.on.includes('visited')) c.on = c.on.map(k => k === 'visited' ? 'avisited' : k);
+        return c;
     }
     function setCfg(id, patch) {
         S.cfg[id] = Object.assign({}, S.cfg[id] || {}, patch);
@@ -171,7 +174,8 @@
     }
     document.addEventListener('mousedown', e => { if (pop && !pop.contains(e.target) && !(popAnchor && popAnchor.contains(e.target))) closePop(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePop(); hideTip(); } });
-    window.addEventListener('scroll', () => { if (pop) closePop(); }, true);
+    // The page scrolling away closes the popover; scrolling the popover's own list does not.
+    window.addEventListener('scroll', e => { if (pop && !(e.target instanceof Node && pop.contains(e.target))) closePop(); }, true);
 
     const tipEl = document.getElementById('dashTip');
     function showTip(e, t) {

@@ -184,7 +184,7 @@ class CrmAnalytics
     public static function cards(): array
     {
         return [
-            'trend'      => ['title' => 'Leads, appointments and visits', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['leads', 'contacted', 'abook', 'visited', 'won'], 'on' => ['leads', 'booked', 'visited'], 'sub' => 'channel', 'time' => true],
+            'trend'      => ['title' => 'Leads, appointments and visits', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['leads', 'contacted', 'abook', 'avisited', 'won'], 'on' => ['leads', 'abook', 'avisited'], 'sub' => 'channel', 'time' => true, 'note' => 'Appointments by the day they were booked, visits by the appointment day'],
             'calltrend'  => ['title' => 'Calling activity', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['calls', 'conn', 'missed'], 'on' => ['calls', 'conn'], 'sub' => 'agent', 'time' => true, 'note' => 'Calls made in the period'],
             'appttrend'  => ['title' => 'Appointments over time', 'w' => 8, 'types' => ['line', 'area', 'col'], 'series' => ['appts', 'avisited', 'anoshow'], 'on' => ['appts', 'avisited', 'anoshow'], 'sub' => 'center', 'time' => true, 'note' => 'By the appointment date'],
             'spendtrend' => ['title' => 'Ad spend over time', 'w' => 8, 'types' => ['area', 'line', 'col'], 'series' => ['spend'], 'on' => ['spend'], 'sub' => 'campaign', 'time' => true],
@@ -308,8 +308,9 @@ class CrmAnalytics
             [$pFrom, $pTo] = $this->previous($from, $to);
             $days = $this->days($from, $to);
 
-            // Appointments booked counts bookings made in the period, whatever the lead's date.
-            $kpiKeys = ['leads', 'contacted', 'abook', 'visited', 'won', 'dead'];
+            // Appointments booked counts bookings made in the period, and Visited the visits that
+            // took place in it, whatever the lead's date: most visits belong to older leads.
+            $kpiKeys = ['leads', 'contacted', 'abook', 'avisited', 'won', 'dead'];
             $now  = $this->totals($user, $filters, $kpiKeys, $from, $to);
             $prev = $this->totals($user, $filters, $kpiKeys, $pFrom, $pTo);
 
@@ -335,7 +336,7 @@ class CrmAnalytics
                     'label'    => $k === 'leads' ? 'Leads created' : self::measures()[$k][0],
                     'value'    => $now[$k],
                     'previous' => $prev[$k],
-                    'rate'     => in_array($k, ['leads', 'abook']) ? null : ($now['leads'] > 0 ? round($now[$k] / $now['leads'] * 100, 1) : 0.0),
+                    'rate'     => in_array($k, ['leads', 'abook', 'avisited']) ? null : ($now['leads'] > 0 ? round($now[$k] / $now['leads'] * 100, 1) : 0.0),
                     'inverse'  => $k === 'dead',
                     'spark'    => $sparks[$k],
                 ];
